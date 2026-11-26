@@ -20,6 +20,7 @@ class Listener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val n = sbn.notification
         if (sbn.packageName == SLACK && debuggable) slackShape(sbn)
+        if (debuggable) actionsShape(sbn)
         val call =n.category == Notification.CATEGORY_CALL && sbn.isOngoing
         if (sbn.packageName == packageName || (sbn.isOngoing && !call)) return
         if (call && !callsSent.add(sbn.key)) return
@@ -77,9 +78,50 @@ class Listener : NotificationListenerService() {
             " messages=${msgs?.size ?: 0} lastSender=$sender")
     }
 
+    // Diagnostics for quick replies, debug builds only: the buttons of each notification and the signs of a repost
+    // after a reply, never the words of a message or who sent it. The key and the chat id carry phone numbers on
+    // WhatsApp: only a short hash of the key, to follow the same notification across reposts
+    private val replyKeys = mutableSetOf<String>()
+
+    private fun actionsShape(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName || sbn.isOngoing) return
+        val n = sbn.notification
+        val x = n.extras
+        fun act(a: Notification.Action) = "${a.title?.toString()?.take(24)}(ri=${a.remoteInputs?.size ?: 0}" +
+            (a.remoteInputs?.firstOrNull()?.let { r -> " free=${r.allowFreeFormInput} choices=${r.choices?.size ?: 0}" } ?: "") +
+            " sem=${a.semanticAction} ctx=${a.isContextual})"
+        val acts = n.actions.orEmpty()
+        val wear = Notification.WearableExtender(n).actions
+        val reply = acts.any { !it.remoteInputs.isNullOrEmpty() } || wear.any { !it.remoteInputs.isNullOrEmpty() }
+        val k = Integer.toHexString(sbn.key.hashCode())
+        if (reply) replyKeys += sbn.key
+        @Suppress("DEPRECATION") val msgs = x.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val last = msgs?.lastOrNull() as? android.os.Bundle
+        @Suppress("DEPRECATION") val person = last?.getParcelable<android.app.Person>("sender_person")
+        @Suppress("DEPRECATION") val me = x.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
+        // MessagingStyle: no sender means the user; or the user's own Person
+        val lastFromMe = last?.let {
+            (person == null && it.getCharSequence("sender").isNullOrEmpty()) ||
+                (person != null && me != null && (person.key?.let { pk -> pk == me.key } ?: (person.name == me.name)))
+        }
+        FileLog.i("actions shape: pkg=${sbn.packageName} k=$k post=${sbn.postTime}" +
+            " alertOnce=${n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0} summary=${n.flags and Notification.FLAG_GROUP_SUMMARY != 0}" +
+            " category=${n.category} style=${x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')}" +
+            " messages=${msgs?.size ?: 0} lastFromMe=$lastFromMe" +
+            " inputHistory=${x.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)?.size ?: 0}" +
+            " actions=[${acts.joinToString { act(it) }}] wear=[${wear.joinToString { act(it) }}]")
+    }
+
     private companion object { const val SLACK = "com.Slack" }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         callsSent.remove(sbn.key)
+    }
+
+    // Debug: when a notification with a reply button goes away, and why (a reply, read elsewhere, swiped)
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        onNotificationRemoved(sbn)
+        if (debuggable && replyKeys.remove(sbn.key))
+            FileLog.i("actions removed: pkg=${sbn.packageName} k=${Integer.toHexString(sbn.key.hashCode())} reason=$reason")
     }
 }
