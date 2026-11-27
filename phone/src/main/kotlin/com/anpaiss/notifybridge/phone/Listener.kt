@@ -87,7 +87,8 @@ class Listener : NotificationListenerService() {
         if (sbn.packageName == packageName || sbn.isOngoing) return
         val n = sbn.notification
         val x = n.extras
-        fun act(a: Notification.Action) = "${a.title?.toString()?.take(24)}(ri=${a.remoteInputs?.size ?: 0}" +
+        // The wearable actions' titles carry the contact's name on WhatsApp ("Reply to <name>", 27/11/2026): no titles there
+        fun act(a: Notification.Action, title: Boolean = true) = "${if (title) a.title?.toString()?.take(24) else "-"}(ri=${a.remoteInputs?.size ?: 0}" +
             (a.remoteInputs?.firstOrNull()?.let { r -> " free=${r.allowFreeFormInput} choices=${r.choices?.size ?: 0}" } ?: "") +
             " sem=${a.semanticAction} ctx=${a.isContextual})"
         val acts = n.actions.orEmpty()
@@ -109,7 +110,7 @@ class Listener : NotificationListenerService() {
             " category=${n.category} style=${x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')}" +
             " messages=${msgs?.size ?: 0} lastFromMe=$lastFromMe" +
             " inputHistory=${x.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)?.size ?: 0}" +
-            " actions=[${acts.joinToString { act(it) }}] wear=[${wear.joinToString { act(it) }}]")
+            " actions=[${acts.joinToString { act(it) }}] wear=[${wear.joinToString { act(it, title = false) }}]")
     }
 
     private companion object { const val SLACK = "com.Slack" }
