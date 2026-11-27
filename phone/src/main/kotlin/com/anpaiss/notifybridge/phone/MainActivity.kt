@@ -72,12 +72,12 @@ class MainActivity : AppCompatActivity() {
                 BridgeService.instance?.forgetAll(); refresh()
             }
         })
+        quickReplies(col)
         col.addView(Ui.heading(this, "Sent to the Karoo"))
         col.addView(Ui.text(this, "An app, and on WhatsApp or Slack a person, group or channel, appears here after its " +
             "first message, switched off.", 15f, Ui.MUTED))
         apps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(apps)
-        quickReplies(col)
         setContentView(ScrollView(this).apply { addView(col) })
         refresh()
     }
@@ -121,16 +121,30 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on -> r.on = on }
         })
         Replies.FIXED.forEachIndexed { i, t -> col.addView(Ui.text(this, "${i + 1}. $t")) }
-        col.addView(android.widget.EditText(this).apply {
+        // The own text is kept only with Save, which says so: typing alone gave no sign it was kept (27/11/2026)
+        val saved = Ui.text(this, "", 15f, Ui.MUTED)
+        val edit = android.widget.EditText(this).apply {
             hint = "4. Your own text (optional)"; setText(r.custom); setSingleLine()
             textSize = 17f; typeface = Ui.REGULAR; setTextColor(Ui.TEXT); setHintTextColor(Ui.MUTED)
             filters = arrayOf(android.text.InputFilter.LengthFilter(Replies.MAX_LEN))
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) { r.custom = s?.toString().orEmpty() }
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    saved.text = if (s?.toString()?.trim() == r.custom) "" else "Not saved yet"
+                }
             })
+        }
+        col.addView(edit)
+        col.addView(Ui.button(this, "Save text 4").apply {
+            setOnClickListener {
+                r.custom = edit.text.toString()
+                edit.setText(r.custom)
+                saved.text = if (r.custom.isEmpty()) "Saved: no text 4, the Karoo shows three" else "Saved \u2713 The Karoo gets it within a minute"
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(edit.windowToken, 0)
+            }
         })
+        col.addView(saved)
         col.addView(Ui.text(this, "An SMS reply costs as an SMS. The Karoo learns the texts within a minute.", 15f, Ui.MUTED))
     }
 
