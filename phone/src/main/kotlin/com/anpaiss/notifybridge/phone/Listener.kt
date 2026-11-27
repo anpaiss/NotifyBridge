@@ -17,6 +17,38 @@ class Listener : NotificationListenerService() {
         FileLog.init(this)
         FileLog.i("notification access active")
         if (BridgeService.instance == null) runCatching { BridgeService.start(this) }
+        // Debug builds: a reply sent by hand from the PC, for the quick replies study. Only the adb shell may send it
+        // (it holds DUMP, no app does):
+        // adb shell am broadcast -a com.anpaiss.notifybridge.phone.DEBUG_REPLY --es k <hash from "actions shape"> --es text test
+        if (debuggable && !debugReplyOn) {
+            registerReceiver(debugReply, android.content.IntentFilter(DEBUG_REPLY), android.Manifest.permission.DUMP, null,
+                RECEIVER_EXPORTED)
+            debugReplyOn = true
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        if (debugReplyOn) { unregisterReceiver(debugReply); debugReplyOn = false }
+    }
+
+    private var debugReplyOn = false
+    private val debugReply = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            val k = i.getStringExtra("k").orEmpty()
+            val text = i.getStringExtra("text").orEmpty()
+            val sbn = runCatching { activeNotifications }.getOrNull()?.firstOrNull { Integer.toHexString(it.key.hashCode()) == k }
+                ?: run { FileLog.i("debug reply k=$k: no such notification showing"); return }
+            val acts = sbn.notification.actions.orEmpty().filter { !it.remoteInputs.isNullOrEmpty() }
+            // The app's own reply action when it says so (WhatsApp, Telegram, SMS); otherwise the first one with a text field
+            val a = acts.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY } ?: acts.firstOrNull()
+                ?: run { FileLog.i("debug reply k=$k ${sbn.packageName}: no reply action"); return }
+            val results = android.os.Bundle().apply { a.remoteInputs.forEach { putCharSequence(it.resultKey, text) } }
+            val fill = android.content.Intent()
+            android.app.RemoteInput.addResultsToIntent(a.remoteInputs, fill, results)
+            val r = runCatching { a.actionIntent.send(this@Listener, 0, fill) }
+            FileLog.i("debug reply k=$k ${sbn.packageName} sem=${a.semanticAction}: " +
+                (r.exceptionOrNull()?.let { "FAILED ${it.javaClass.simpleName}" } ?: "sent"))
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -128,7 +160,10 @@ class Listener : NotificationListenerService() {
             (person != null && me != null && (person.key?.let { it == me.key } ?: (person.name == me.name)))
     }
 
-    private companion object { const val SLACK = "com.Slack" }
+    private companion object {
+        const val SLACK = "com.Slack"
+        const val DEBUG_REPLY = "com.anpaiss.notifybridge.phone.DEBUG_REPLY"
+    }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         callsSent.remove(sbn.key)
