@@ -93,6 +93,8 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     private var session: ByteArray? = null
     private class Pairing(val keys: KeyPair) { var result: PairCrypto.Paired? = null; var confirmed = false }
     private var pairing: Pairing? = null
+    // The quick reply texts as the phone last said them (its check, every minute); empty: replies off there
+    private var replyTexts: List<String> = emptyList()
 
     private fun storedKey(): ByteArray? = prefs.getString("pair_key", null)?.let { Base64.decode(it, Base64.NO_WRAP) }
     private fun storedId(): ByteArray? = prefs.getString("pair_id", null)?.let { Base64.decode(it, Base64.NO_WRAP) }
@@ -155,6 +157,20 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         pairUi?.done(ok, message)
     }
 
+    /** Quick reply: text [r] of the phone's list to message [id]; the phone answers on PAIR (8). */
+    private fun sendReply(id: Int, r: Int) = main.post {
+        val key = session
+        if (gatt == null || key == null) { popup.result(false, "Not sent: no link to the phone"); return@post }
+        FileLog.i("quick reply #${r + 1}: asking the phone")
+        val body = JSONObject().put("id", id).put("r", r).put("t", System.currentTimeMillis()).toString().toByteArray()
+        write(PAIR, byteArrayOf(7) + PairCrypto.seal(key, body))
+        read(PAIR)
+        main.removeCallbacks(replyTimeout)
+        main.postDelayed(replyTimeout, 10_000L)
+    }
+
+    private val replyTimeout = Runnable { FileLog.i("quick reply: no answer"); popup.result(false, "Not sent: no answer from the phone") }
+
     // The answers to our writes of PAIR, by their first byte (see BridgeService on the phone)
     private fun onPairReply(v: ByteArray) {
         if (v.isEmpty()) return
@@ -178,6 +194,15 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
                     2 -> endPairing(false, "The phone refused the pairing, or the codes did not match.")
                     else -> if (p.confirmed) main.postDelayed({ if (pairing === p) read(PAIR) }, 1_000L)
                 } }
+            8 -> { main.removeCallbacks(replyTimeout)
+                val code = v.getOrNull(1)?.toInt()
+                FileLog.i("quick reply: answer $code")
+                popup.result(code == 0, when (code) {
+                    0 -> "Reply sent \u2713"
+                    1 -> "Not sent: the message is no longer on the phone"
+                    2 -> "Not sent: replies are off on the phone"
+                    else -> "Not sent: the phone could not send it"
+                }) }
             6 -> { session = if (v.getOrNull(1)?.toInt() == 1) storedKey() else null
                 linkState = if (session != null) "paired, connected" else "connected, but the phone does not know this Karoo: pair again"
                 FileLog.i("hello: ${if (session != null) "paired" else "unknown to the phone"}") }
@@ -234,6 +259,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         main.removeCallbacks(check)
         main.removeCallbacks(inReachCheck)
         main.removeCallbacks(siren)
+        main.removeCallbacks(replyTimeout)
         stopInReachScan()
         FileLog.i("extension stopped")
         stopScan()
@@ -423,6 +449,9 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             // The phone restarted and lost our hello: say it again (a new subscription comes with it)
             // (only while we had a session: a phone that forgot this Karoo would otherwise be asked every minute)
             val lostHello = answer != null && key != null && !answer.optBoolean("paired", true)
+            // The quick reply texts come only sealed, from the paired phone
+            if (answer != null && key != null) replyTexts = answer.optJSONArray("rp")
+                ?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
             answer?.optString("ir")?.takeIf { it.isNotEmpty() }?.let { ir ->
                 if (ir != inReachAddress) {
                     inReachAddress = ir
@@ -468,7 +497,13 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             ))
             // Riding: our popup at the bottom, or the Karoo's alert at the top without the overlay permission
             if (riding && popup.canShow()) {
-                popup.show(message, app, appColor(app))
+                // A number from the phone: this message has a reply button there, and replies are on
+                val id = j.optInt("id", 0)
+                val texts = replyTexts
+                val reply = if (id != 0 && texts.isNotEmpty()) MessagePopup.Reply(
+                    to = title.ifEmpty { app } + if (j.optInt("g", 0) == 1) " (group)" else "", texts = texts,
+                ) { r -> sendReply(id, r) } else null
+                popup.show(message, app, appColor(app), reply)
                 karoo.dispatch(PlayBeepPattern(if (j.optBoolean("call")) CALL_BEEP else MESSAGE_BEEP))
             }
             else if (riding) karoo.dispatch(InRideAlert(

@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
             "first message, switched off.", 15f, Ui.MUTED))
         apps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(apps)
+        quickReplies(col)
         setContentView(ScrollView(this).apply { addView(col) })
         refresh()
     }
@@ -105,6 +106,32 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         BridgeService.onPairCode = null
         super.onPause()
+    }
+
+    // Quick replies from the Karoo: off by default; three fixed texts and one of the user's own
+    private fun quickReplies(col: LinearLayout) {
+        val r = Replies(this)
+        col.addView(Ui.heading(this, "Quick replies"))
+        col.addView(Ui.text(this, "Answer a message from the Karoo with one of these texts: hold the message popup, " +
+            "choose a text, hold to send. The messaging app sends it from this phone, to the person or the whole group, " +
+            "as if you had replied from the notification. Only while the message's notification is still on the phone. " +
+            "The Karoo sends only the number of the text, never words of its own.", 15f, Ui.MUTED))
+        col.addView(Switch(this).styled().apply {
+            text = "Allow replies from the Karoo"; isChecked = r.on
+            setOnCheckedChangeListener { _, on -> r.on = on }
+        })
+        Replies.FIXED.forEachIndexed { i, t -> col.addView(Ui.text(this, "${i + 1}. $t")) }
+        col.addView(android.widget.EditText(this).apply {
+            hint = "4. Your own text (optional)"; setText(r.custom); setSingleLine()
+            textSize = 17f; typeface = Ui.REGULAR; setTextColor(Ui.TEXT); setHintTextColor(Ui.MUTED)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(Replies.MAX_LEN))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { r.custom = s?.toString().orEmpty() }
+            })
+        })
+        col.addView(Ui.text(this, "An SMS reply costs as an SMS. The Karoo learns the texts within a minute.", 15f, Ui.MUTED))
     }
 
     // An operation that deletes data: red, WARNING, what is lost, the action's name to confirm and CANCEL

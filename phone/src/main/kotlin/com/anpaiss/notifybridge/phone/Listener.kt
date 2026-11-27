@@ -12,6 +12,18 @@ class Listener : NotificationListenerService() {
     // The notifications on the phone now, by key: an update of one of them that does not alert is not a new message
     private val showing = mutableSetOf<String>()
     private val filter by lazy { Filter(this) }
+    private val replies by lazy { Replies(this) }
+    // Quick replies: each message sent with a reply button gets a number; the Karoo answers with it. Only the
+    // notification's key is kept: at the time of the reply its current action is used. The last 20, each used once
+    private val replyKeys = object : LinkedHashMap<Int, String>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, String>) = size > 20
+    }
+    // A random start: a frame recorded before the phone restarted does not match a new message
+    private var nextReplyId = java.security.SecureRandom().nextInt(1_000_000)
+
+    override fun onCreate() { super.onCreate(); instance = this }
+
+    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
     override fun onListenerConnected() {
         FileLog.init(this)
@@ -38,17 +50,42 @@ class Listener : NotificationListenerService() {
             val text = i.getStringExtra("text").orEmpty()
             val sbn = runCatching { activeNotifications }.getOrNull()?.firstOrNull { Integer.toHexString(it.key.hashCode()) == k }
                 ?: run { FileLog.i("debug reply k=$k: no such notification showing"); return }
-            val acts = sbn.notification.actions.orEmpty().filter { !it.remoteInputs.isNullOrEmpty() }
-            // The app's own reply action when it says so (WhatsApp, Telegram, SMS); otherwise the first one with a text field
-            val a = acts.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY } ?: acts.firstOrNull()
-                ?: run { FileLog.i("debug reply k=$k ${sbn.packageName}: no reply action"); return }
-            val results = android.os.Bundle().apply { a.remoteInputs.forEach { putCharSequence(it.resultKey, text) } }
-            val fill = android.content.Intent()
-            android.app.RemoteInput.addResultsToIntent(a.remoteInputs, fill, results)
-            val r = runCatching { a.actionIntent.send(this@Listener, 0, fill) }
-            FileLog.i("debug reply k=$k ${sbn.packageName} sem=${a.semanticAction}: " +
-                (r.exceptionOrNull()?.let { "FAILED ${it.javaClass.simpleName}" } ?: "sent"))
+            val a = replyAction(sbn.notification) ?: run { FileLog.i("debug reply k=$k ${sbn.packageName}: no reply action"); return }
+            FileLog.i("debug reply k=$k ${sbn.packageName} sem=${a.semanticAction}: ${if (send(a, text)) "sent" else "FAILED"}")
         }
+    }
+
+    // The app's own reply action when it says so (WhatsApp, Telegram, SMS); otherwise the last one with a text field:
+    // Slack has "Reply in thread" then "Reply", neither marked (27/11/2026)
+    private fun replyAction(n: Notification): Notification.Action? {
+        val acts = n.actions.orEmpty().filter { !it.remoteInputs.isNullOrEmpty() }
+        return acts.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY } ?: acts.lastOrNull()
+    }
+
+    // As a reply typed in the notification shade: the app sends it itself
+    private fun send(a: Notification.Action, text: String): Boolean {
+        val results = android.os.Bundle().apply { a.remoteInputs.forEach { putCharSequence(it.resultKey, text) } }
+        val fill = android.content.Intent()
+        android.app.RemoteInput.addResultsToIntent(a.remoteInputs, fill, results)
+        return runCatching { a.actionIntent.send(this, 0, fill) }.onFailure { FileLog.w("reply failed: ${it.javaClass.simpleName}") }.isSuccess
+    }
+
+    /**
+     * The Karoo's quick reply [r] (an index in [Replies.texts]) to message [id]. Answers 0 sent, 1 the notification
+     * is gone (read on the phone or elsewhere) or the number is unknown or used, 2 replies are off here, 3 failed.
+     * Called on a Bluetooth thread.
+     */
+    @Synchronized fun reply(id: Int, r: Int): Int {
+        if (!replies.on) { FileLog.i("quick reply: off on the phone"); return 2 }
+        val key = replyKeys.remove(id) ?: run { FileLog.i("quick reply: unknown or used number"); return 1 }
+        val text = replies.texts().getOrNull(r) ?: return 3
+        val sbn = runCatching { activeNotifications }.getOrNull()?.firstOrNull { it.key == key }
+            ?: run { FileLog.i("quick reply: the notification is gone"); return 1 }
+        val a = replyAction(sbn.notification) ?: run { FileLog.i("quick reply: no reply button now"); return 1 }
+        val ok = send(a, text)
+        // Never the words or the chat in the log: which text and which app
+        FileLog.i("quick reply #${r + 1} to ${sbn.packageName}: ${if (ok) "sent" else "FAILED"}")
+        return if (ok) 0 else 3
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -82,8 +119,11 @@ class Listener : NotificationListenerService() {
         if (blocked) { FileLog.i("blocked: ${chat ?: sbn.packageName}${if (chatApp && chat == null) " (no chat: $title)" else ""}"); return }
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }
             .getOrDefault(sbn.packageName)
-        FileLog.i("notification from ${sbn.packageName}${if (call) " (call)" else ""}")
-        BridgeService.send(app, title, text, call)
+        // A number for a quick reply, when replies are on and the notification has a reply button
+        val replyId = if (!call && replies.on && replyAction(n) != null)
+            synchronized(this) { (++nextReplyId).also { replyKeys[it] = sbn.key } } else null
+        FileLog.i("notification from ${sbn.packageName}${if (call) " (call)" else ""}${if (replyId != null) " (can reply)" else ""}")
+        BridgeService.send(app, title, text, call, replyId, n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
     }
 
     // Slack: a channel's thread has the channel's id but a title of its own, "Thread in #name" in the phone's
@@ -123,7 +163,7 @@ class Listener : NotificationListenerService() {
     // Diagnostics for quick replies, debug builds only: the buttons of each notification and the signs of a repost
     // after a reply, never the words of a message or who sent it. The key and the chat id carry phone numbers on
     // WhatsApp: only a short hash of the key, to follow the same notification across reposts
-    private val replyKeys = mutableSetOf<String>()
+    private val shapeKeys = mutableSetOf<String>()
 
     private fun actionsShape(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName || sbn.isOngoing) return
@@ -137,7 +177,7 @@ class Listener : NotificationListenerService() {
         val wear = Notification.WearableExtender(n).actions
         val reply = acts.any { !it.remoteInputs.isNullOrEmpty() } || wear.any { !it.remoteInputs.isNullOrEmpty() }
         val k = Integer.toHexString(sbn.key.hashCode())
-        if (reply) replyKeys += sbn.key
+        if (reply) shapeKeys += sbn.key
         @Suppress("DEPRECATION") val msgs = x.getParcelableArray(Notification.EXTRA_MESSAGES)
         FileLog.i("actions shape: pkg=${sbn.packageName} k=$k post=${sbn.postTime}" +
             " alertOnce=${n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0} summary=${n.flags and Notification.FLAG_GROUP_SUMMARY != 0}" +
@@ -160,20 +200,23 @@ class Listener : NotificationListenerService() {
             (person != null && me != null && (person.key?.let { it == me.key } ?: (person.name == me.name)))
     }
 
-    private companion object {
-        const val SLACK = "com.Slack"
-        const val DEBUG_REPLY = "com.anpaiss.notifybridge.phone.DEBUG_REPLY"
+    companion object {
+        /** For [BridgeService]: the quick replies go through the listener, which holds the notifications. */
+        @Volatile var instance: Listener? = null
+        private const val SLACK = "com.Slack"
+        private const val DEBUG_REPLY = "com.anpaiss.notifybridge.phone.DEBUG_REPLY"
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         callsSent.remove(sbn.key)
         showing.remove(sbn.key)
+        synchronized(this) { replyKeys.values.removeAll { it == sbn.key } }
     }
 
     // Debug: when a notification with a reply button goes away, and why (a reply, read elsewhere, swiped)
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         onNotificationRemoved(sbn)
-        if (debuggable && replyKeys.remove(sbn.key))
+        if (debuggable && shapeKeys.remove(sbn.key))
             FileLog.i("actions removed: pkg=${sbn.packageName} k=${Integer.toHexString(sbn.key.hashCode())} reason=$reason")
     }
 }

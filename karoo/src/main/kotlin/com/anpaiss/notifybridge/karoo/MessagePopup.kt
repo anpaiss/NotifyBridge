@@ -1,5 +1,8 @@
 package com.anpaiss.notifybridge.karoo
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -7,9 +10,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.anpaiss.notifybridge.karoo.popupturn.PopupTurn
@@ -38,7 +44,17 @@ class MessagePopup(private val context: Context) {
         const val TEXT_SIZE = "text_size"
         val TEXT_SIZES = linkedMapOf("Small" to (20f to 14f), "Medium" to (24f to 16f), "Large" to (30f to 18f))
         const val DEFAULT_TEXT_SIZE = "Medium"
+
+        // Quick replies (27/11/2026): a message that can be answered stays longer; holding it opens the texts,
+        // and a text is sent only by holding its button: a bump on the trail must not send anything
+        private const val REPLY_DISMISS_MS = 20_000L
+        private const val HOLD_MS = 1_000L
+        private const val PANEL_MS = 20_000L
+        private const val CONFIRM_MS = 15_000L
     }
+
+    /** A message that can be answered: to whom (as the Karoo shows it), the phone's texts, and how to send text [i]. */
+    class Reply(val to: String, val texts: List<String>, val send: (Int) -> Unit)
 
     private fun sizes(): Pair<Float, Float> =
         TEXT_SIZES[context.getSharedPreferences("bridge", Context.MODE_PRIVATE).getString(TEXT_SIZE, DEFAULT_TEXT_SIZE)]
@@ -53,8 +69,9 @@ class MessagePopup(private val context: Context) {
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
 
     /** Callable from any thread. */
-    fun show(message: String, app: String, color: Int) = messageTurn.request(PopupTurn.PRIORITY_MESSAGE, AUTO_DISMISS_MS,
-        maxWaitMs = MESSAGE_MAX_WAIT_MS) {
+    fun show(message: String, app: String, color: Int, reply: Reply? = null) {
+        val dismissMs = if (reply != null) REPLY_DISMISS_MS else AUTO_DISMISS_MS
+        messageTurn.request(PopupTurn.PRIORITY_MESSAGE, dismissMs, maxWaitMs = MESSAGE_MAX_WAIT_MS) {
         removeView()
         val (bigSp, smallSp) = sizes()
         val big = TextView(context).apply {
@@ -67,7 +84,7 @@ class MessagePopup(private val context: Context) {
             setShadowLayer(dp(2f), 0f, dp(1f), 0xB3000000.toInt())
         }
         val small = TextView(context).apply {
-            text = app
+            text = if (reply != null) "$app  ·  hold to reply" else app
             textSize = smallSp
             setTextColor(0xFFFFFFFF.toInt())
         }
@@ -78,7 +95,7 @@ class MessagePopup(private val context: Context) {
             background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(context.getColor(color)) }
             addView(big)
             addView(small)
-            setOnClickListener { remove() }
+            if (reply != null) onHold(HOLD_MS, onTap = { remove() }) { panel(reply) } else setOnClickListener { remove() }
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -94,9 +111,129 @@ class MessagePopup(private val context: Context) {
         }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
-            main.postDelayed({ if (current === root) remove() }, AUTO_DISMISS_MS)
+            main.postDelayed({ if (current === root) remove() }, dismissMs)
+        }.onFailure { messageTurn.done() }
+        }
+    }
+
+    // A tap does [onTap]; held [ms] it does [onHeld] instead, and lifting the finger then does nothing
+    private fun View.onHold(ms: Long, onTap: () -> Unit, onHeld: () -> Unit) {
+        var held = false
+        val fire = Runnable { held = true; onHeld() }
+        setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { held = false; main.postDelayed(fire, ms) }
+                MotionEvent.ACTION_UP -> { main.removeCallbacks(fire); if (!held) onTap() }
+                MotionEvent.ACTION_CANCEL -> main.removeCallbacks(fire)
+            }
+            true
+        }
+    }
+
+    private fun overlay(root: View, ms: Long) {
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.CENTER; horizontalMargin = 0.03f; verticalMargin = 0.03f }
+        runCatching { wm.addView(root, params) }.onSuccess {
+            current = root
+            main.postDelayed({ if (current === root) remove() }, ms)
         }.onFailure { messageTurn.done() }
     }
+
+    private fun box(color: Int, radius: Float = 10f) = GradientDrawable().apply { cornerRadius = dp(radius); setColor(color) }
+
+    private fun label(s: String, sp: Float, bold: Boolean = false) = TextView(context).apply {
+        text = s; textSize = sp; setTextColor(0xFFFFFFFF.toInt())
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun rowParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        .apply { topMargin = dp(8f).toInt() }
+
+    // A big button, one per row: easy to hit with gloves
+    private fun button(s: String, sp: Float, color: Int, onClick: () -> Unit) = label(s, sp, bold = true).apply {
+        val p = dp(14f).toInt(); setPadding(p, p, p, p)
+        minHeight = dp(64f).toInt(); gravity = Gravity.CENTER_VERTICAL
+        background = box(color, 8f)
+        setOnClickListener { onClick() }
+    }
+
+    /** The phone's texts, one per button, and Cancel. Choosing one asks for the confirmation. */
+    private fun panel(reply: Reply) = messageTurn.request(PopupTurn.PRIORITY_MESSAGE, PANEL_MS) {
+        removeView()
+        val (bigSp, smallSp) = sizes()
+        val pad = dp(12f).toInt()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = box(context.getColor(R.color.reply_panel))
+            addView(label("REPLY TO ${reply.to}", smallSp, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            reply.texts.forEachIndexed { i, t ->
+                addView(button(t, bigSp * 0.8f, context.getColor(R.color.reply_button)) { confirm(reply, i) }, rowParams())
+            }
+            addView(button("Cancel", smallSp, 0xFF000000.toInt()) { remove() }, rowParams())
+        }
+        overlay(root, PANEL_MS)
+    }
+
+    /** "Send ... to ...?" and a bar to hold for 1 s: lifting the finger before the end sends nothing. */
+    private fun confirm(reply: Reply, i: Int) = messageTurn.request(PopupTurn.PRIORITY_MESSAGE, CONFIRM_MS) {
+        removeView()
+        val (bigSp, smallSp) = sizes()
+        val pad = dp(12f).toInt()
+        val barH = dp(72f).toInt()
+        val fill = View(context).apply { background = box(context.getColor(R.color.reply_ok), 8f) }
+        val bar = FrameLayout(context).apply {
+            background = box(context.getColor(R.color.reply_button), 8f)
+            addView(fill, FrameLayout.LayoutParams(0, barH))
+            addView(label("HOLD TO SEND", bigSp * 0.8f, bold = true).apply { gravity = Gravity.CENTER },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, barH))
+        }
+        var anim: ValueAnimator? = null
+        bar.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    anim?.cancel()
+                    anim = ValueAnimator.ofInt(0, bar.width).setDuration(HOLD_MS).apply {
+                        addUpdateListener { fill.layoutParams = fill.layoutParams.apply { width = it.animatedValue as Int } }
+                        addListener(object : AnimatorListenerAdapter() {
+                            private var cancelled = false
+                            override fun onAnimationCancel(a: Animator) { cancelled = true }
+                            override fun onAnimationEnd(a: Animator) {
+                                if (cancelled || current == null) return
+                                remove()
+                                reply.send(i)
+                            }
+                        })
+                        start()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    anim?.cancel(); anim = null
+                    fill.layoutParams = fill.layoutParams.apply { width = 0 }
+                }
+            }
+            true
+        }
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = box(context.getColor(R.color.reply_panel))
+            addView(label("SEND", smallSp, bold = true))
+            addView(label("\u201C${reply.texts[i]}\u201D", bigSp, bold = true))
+            addView(label("to ${reply.to}", smallSp).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            addView(bar, rowParams())
+            addView(button("Cancel", smallSp, 0xFF000000.toInt()) { remove() }, rowParams())
+        }
+        overlay(root, CONFIRM_MS)
+    }
+
+    /** How a quick reply went, in a short popup at the bottom. Callable from any thread. */
+    fun result(ok: Boolean, text: String) = show(text, "Quick reply", if (ok) R.color.reply_ok else R.color.reply_fail)
 
     /**
      * The last messages, newest first, from a tap on the Messages field (21/11/2026): each in the colour

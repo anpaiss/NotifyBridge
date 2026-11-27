@@ -7,4 +7,8 @@
     <color name="alert_whatsapp">#1FAF54</color>
     <color name="alert_telegram">#229ED9</color>
     <color name="alert_inreach">#D50000</color>
+    <color name="reply_ok">#1FAF54</color>
+    <color name="reply_fail">#B71C1C</color>
+    <color name="reply_panel">#F0202020</color>
+    <color name="reply_button">#FF3A3D45</color>
 </resources>

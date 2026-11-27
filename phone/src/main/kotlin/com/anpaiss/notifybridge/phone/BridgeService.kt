@@ -70,12 +70,17 @@ class BridgeService : Service() {
             ctx.startForegroundService(Intent(ctx, BridgeService::class.java))
         }
 
-        fun send(app: String, title: String, text: String, call: Boolean = false) {
+        /** [replyId]: the number of a message the Karoo may answer with a quick reply; [group]: it goes to a group. */
+        fun send(app: String, title: String, text: String, call: Boolean = false, replyId: Int? = null, group: Boolean = false) {
             val s = instance ?: run { FileLog.w("not running: '$app' dropped"); return }
             // "t": the Karoo drops a message much older than now, so one recorded on the air cannot be shown again later
-            s.notifyAll(JSONObject().put("app", app).put("title", title).put("text", text).put("call", call)
-                .put("t", System.currentTimeMillis()))
+            val j = JSONObject().put("app", app).put("title", title).put("text", text).put("call", call)
+                .put("t", System.currentTimeMillis())
+            if (replyId != null) { j.put("id", replyId); if (group) j.put("g", 1) }
+            s.notifyAll(j)
         }
+        /** A quick reply older than this is refused, as the Karoo refuses an old message. */
+        private const val MAX_AGE_MS = 5 * 60_000L
     }
 
     private lateinit var manager: BluetoothManager
@@ -250,6 +255,8 @@ class BridgeService : Service() {
         //   3 + the Karoo's public key, which must match the commitment: both sides now show the code;
         //       the next read answers 4 + 0 waiting for the user here, 1 paired, 2 refused
         //   5 + the 8-byte id of the key the Karoo holds (after each connection): the next read answers 6 + 1 known, 0 not
+        //   7 + sealed {"id": message number, "r": text index, "t": time}: a quick reply; the next read answers
+        //       8 + 0 sent, 1 the message's notification is gone, 2 replies off on the phone, 3 failed, 4 not accepted
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
                                                   preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?) {
             val a = device.address
@@ -280,6 +287,7 @@ class BridgeService : Service() {
                         FileLog.i("hello from $a: ${if (key != null) "paired" else "unknown key"}")
                         status = statusLine()
                     }
+                    7 -> replies[a] = byteArrayOf(8, quickReply(a, body).toByte())
                     else -> ok = false
                 }
             }
@@ -297,12 +305,24 @@ class BridgeService : Service() {
         }
     }
 
+    // Only from the paired Karoo (the seal), only recent, each message number once (Listener.reply)
+    private fun quickReply(address: String, body: ByteArray): Int {
+        val key = sessions[address] ?: run { FileLog.w("quick reply from $address: not paired"); return 4 }
+        val j = PairCrypto.open(key, body)?.let { runCatching { JSONObject(it.decodeToString()) }.getOrNull() }
+            ?: run { FileLog.w("quick reply from $address: not sealed with its key"); return 4 }
+        val age = System.currentTimeMillis() - j.optLong("t", 0L)
+        if (age !in -MAX_AGE_MS..MAX_AGE_MS) { FileLog.w("quick reply ${age / 1000} s old: refused"); return 4 }
+        return Listener.instance?.reply(j.optInt("id", -1), j.optInt("r", -1)) ?: 3
+    }
+
     // In clear only "subscribed" and "paired": the inReach's address goes to a paired Karoo only, sealed
     private fun check(address: String): ByteArray {
         val key = sessions[address]
         val sub = JSONObject().put("subscribed", subscribers.containsKey(address)).put("paired", key != null)
         if (key == null) return sub.toString().toByteArray()
         inReach()?.let { (ir, up) -> sub.put("ir", ir).put("irUp", up) }
+        // The quick reply texts, while replies are on: the Karoo shows them as buttons
+        Replies(this).takeIf { it.on }?.let { sub.put("rp", org.json.JSONArray(it.texts())) }
         return PairCrypto.seal(key, sub.toString().toByteArray())
     }
 
