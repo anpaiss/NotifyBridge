@@ -9,6 +9,8 @@ class Listener : NotificationListenerService() {
 
     // Incoming calls are ongoing and repost while ringing: each one goes out once
     private val callsSent = mutableSetOf<String>()
+    // The notifications on the phone now, by key: an update of one of them that does not alert is not a new message
+    private val showing = mutableSetOf<String>()
     private val filter by lazy { Filter(this) }
 
     override fun onListenerConnected() {
@@ -25,6 +27,14 @@ class Listener : NotificationListenerService() {
         if (sbn.packageName == packageName || (sbn.isOngoing && !call)) return
         if (call && !callsSent.add(sbn.key)) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (!call) {
+            // WhatsApp posts each message again a few seconds later, silent: it went to the Karoo twice (27/11/2026)
+            val again = !showing.add(sbn.key) && n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+            if (again) { FileLog.i("silent update from ${sbn.packageName}: not sent"); return }
+            // A reply from the phone (notification shade, the app) comes back as the conversation with the user's own
+            // message last: WhatsApp, SMS, Slack (27/11/2026). It is not a message for the Karoo
+            if (lastFromMe(n) == true) { FileLog.i("own reply in ${sbn.packageName}: not sent"); return }
+        }
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return
@@ -97,26 +107,32 @@ class Listener : NotificationListenerService() {
         val k = Integer.toHexString(sbn.key.hashCode())
         if (reply) replyKeys += sbn.key
         @Suppress("DEPRECATION") val msgs = x.getParcelableArray(Notification.EXTRA_MESSAGES)
-        val last = msgs?.lastOrNull() as? android.os.Bundle
-        @Suppress("DEPRECATION") val person = last?.getParcelable<android.app.Person>("sender_person")
-        @Suppress("DEPRECATION") val me = x.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
-        // MessagingStyle: no sender means the user; or the user's own Person
-        val lastFromMe = last?.let {
-            (person == null && it.getCharSequence("sender").isNullOrEmpty()) ||
-                (person != null && me != null && (person.key?.let { pk -> pk == me.key } ?: (person.name == me.name)))
-        }
         FileLog.i("actions shape: pkg=${sbn.packageName} k=$k post=${sbn.postTime}" +
             " alertOnce=${n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0} summary=${n.flags and Notification.FLAG_GROUP_SUMMARY != 0}" +
             " category=${n.category} style=${x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')}" +
-            " messages=${msgs?.size ?: 0} lastFromMe=$lastFromMe" +
+            " messages=${msgs?.size ?: 0} lastFromMe=${lastFromMe(n)}" +
             " inputHistory=${x.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)?.size ?: 0}" +
             " actions=[${acts.joinToString { act(it) }}] wear=[${wear.joinToString { act(it, title = false) }}]")
+    }
+
+    /** A conversation whose last message is the user's own; null: not a conversation (no MessagingStyle messages). */
+    private fun lastFromMe(n: Notification): Boolean? {
+        val x = n.extras
+        // The typed getters need API 33, minSdk is 31
+        @Suppress("DEPRECATION") val last = x.getParcelableArray(Notification.EXTRA_MESSAGES)?.lastOrNull() as? android.os.Bundle
+            ?: return null
+        @Suppress("DEPRECATION") val person = last.getParcelable<android.app.Person>("sender_person")
+        @Suppress("DEPRECATION") val me = x.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON)
+        // MessagingStyle: a message with no sender is the user's; or the sender is the user's own Person
+        return (person == null && last.getCharSequence("sender").isNullOrEmpty()) ||
+            (person != null && me != null && (person.key?.let { it == me.key } ?: (person.name == me.name)))
     }
 
     private companion object { const val SLACK = "com.Slack" }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         callsSent.remove(sbn.key)
+        showing.remove(sbn.key)
     }
 
     // Debug: when a notification with a reply button goes away, and why (a reply, read elsewhere, swiped)
