@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
     // Quick replies from the Karoo: off by default; three fixed texts and one of the user's own
     private fun quickReplies(page: LinearLayout) {
         val r = Replies(this)
-        val col = Ui.section(this, "Quick replies")
+        val col = Ui.section(this, "Replies and silence")
         page.addView(col)
         col.addView(Ui.text(this, "Answer a message from the Karoo with one of these texts: hold the message popup, " +
             "choose a text, hold to send. The messaging app sends it from this phone, to the person or the whole group, " +
