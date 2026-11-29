@@ -149,6 +149,14 @@ class MainActivity : AppCompatActivity() {
         })
         col.addView(saved)
         col.addView(Ui.text(this, "An SMS reply costs as an SMS. The Karoo learns the texts within a minute.", 15f, Ui.MUTED))
+        col.addView(Switch(this).styled().apply {
+            text = "Allow silencing a chat from the Karoo"; isChecked = r.muteOn
+            setOnCheckedChangeListener { _, on -> r.muteOn = on }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = 32 })
+        col.addView(Ui.text(this, "Hold the message popup, then Silence: that person or group stops reaching the Karoo " +
+            "until the end of the ride. Afterwards this app asks whether to keep it off. It works with replies off too, " +
+            "and sends nothing to anyone.", 15f, Ui.MUTED))
     }
 
     // An operation that deletes data: red, WARNING, what is lost, the action's name to confirm and CANCEL

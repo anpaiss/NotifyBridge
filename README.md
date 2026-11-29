@@ -38,7 +38,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 **Quick replies** (optional, off until you switch them on in the phone app). Answer a message from the Karoo with one of four short texts: three fixed ones ("Riding, I'll call you later", "All good", "On my way") and one of your own, all written on the phone. Hold the message popup for a second, choose a text, then hold **Hold to send** until the bar fills: a bump on the trail or a tap by mistake sends nothing. The messaging app sends the reply from your phone, as if you had answered from its notification: to the person, or to the whole group (the Karoo says "(group)"). It works while the message's notification is still on the phone; once you have read it there or on a computer, the Karoo says the reply could not be sent. Tried with WhatsApp; Telegram, SMS and Slack show the same reply button on the phone.
 
-**Silence a chat until the end of the ride.** The same panel has a red **Silence** button: hold **Hold to silence** until the red bar fills, and that person or group stops reaching the Karoo. On the phone its switch goes off; when the ride ends it comes back on by itself, and the phone app asks whether to keep it off. It works with quick replies off too, for any app that tells which conversation a message belongs to: tried with WhatsApp and SMS.
+**Silence a chat until the end of the ride** (on by default; a switch in the phone app turns it off). The same panel has a red **Silence** button: hold **Hold to silence** until the red bar fills, and that person or group stops reaching the Karoo. On the phone its switch goes off; when the ride ends it comes back on by itself, and the phone app asks whether to keep it off. It works with quick replies off too, for any app that tells which conversation a message belongs to: tried with WhatsApp and SMS.
 
 ![Hold the popup, choose a quick reply or Silence, then hold to confirm](docs/quick-replies.png)
 
@@ -122,7 +122,7 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 ## Changelog
 
 - **Next release** (not published yet)
-  - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
+  - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. On by default, with a switch in the phone app to turn it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
   - Phone: WhatsApp group names in the list without the unread count ("Family (2 messages)") and in alphabetical order.
   - Quick replies from the Karoo, off until you switch them on in the phone app: hold the message popup, choose one of four texts (three fixed, one of your own), hold to send. The messaging app sends it from the phone. Tried on 27/11/2026 with WhatsApp during a test ride, not yet on a real ride.
   - Phone: says "Paired with a Karoo" instead of a count, which grew with every new pairing of the same Karoo ("Paired Karoo: 3" with one Karoo).

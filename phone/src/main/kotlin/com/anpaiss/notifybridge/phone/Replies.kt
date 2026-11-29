@@ -20,6 +20,11 @@ class Replies(ctx: Context) {
         get() = prefs.getBoolean("on", false)
         set(v) = prefs.edit().putBoolean("on", v).apply()
 
+    /** Silencing a chat from the Karoo until the end of the ride: on by default, it sends nothing to anyone (29/11/2026). */
+    var muteOn: Boolean
+        get() = prefs.getBoolean("mute_on", true)
+        set(v) = prefs.edit().putBoolean("mute_on", v).apply()
+
     var custom: String
         get() = prefs.getString("custom", "")!!
         set(v) = prefs.edit().putString("custom", v.trim().take(MAX_LEN)).apply()

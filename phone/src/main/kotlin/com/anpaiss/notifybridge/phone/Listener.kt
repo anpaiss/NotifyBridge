@@ -95,6 +95,7 @@ class Listener : NotificationListenerService() {
 
     /** The Karoo silences the chat of message [id] for the ride: 0 done, 1 unknown or used number. */
     @Synchronized fun mute(id: Int): Int {
+        if (!replies.muteOn) { FileLog.i("silence: off on the phone"); return 2 }
         val chat = muteKeys.remove(id) ?: run { FileLog.i("silence: unknown or used number"); return 1 }
         filter.muteForRide(chat)
         // Never which chat in the log
@@ -143,11 +144,12 @@ class Listener : NotificationListenerService() {
             .getOrDefault(sbn.packageName)
         // A number for a quick reply (replies on and a reply button) and for silencing the chat (a chat of CHAT_APPS)
         val canReply = !call && replies.on && replyAction(n) != null
-        val id = if (canReply || chat != null) synchronized(this) {
-            (++nextReplyId).also { if (canReply) replyKeys[it] = sbn.key; if (chat != null) muteKeys[it] = Filter.Chat(chat, chatName, group) }
+        val canMute = chat != null && replies.muteOn
+        val id = if (canReply || canMute) synchronized(this) {
+            (++nextReplyId).also { if (canReply) replyKeys[it] = sbn.key; if (canMute) muteKeys[it] = Filter.Chat(chat!!, chatName, group) }
         } else null
         FileLog.i("notification from ${sbn.packageName}${if (call) " (call)" else ""}${if (canReply) " (can reply)" else ""}")
-        BridgeService.send(app, title, text, call, id, group, canReply = canReply, canMute = chat != null)
+        BridgeService.send(app, title, text, call, id, group, canReply = canReply, canMute = canMute)
     }
 
     // Slack: a channel's thread has the channel's id but a title of its own, "Thread in #name" in the phone's
