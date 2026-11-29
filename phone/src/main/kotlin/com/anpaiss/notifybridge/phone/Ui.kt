@@ -12,7 +12,12 @@ import android.widget.TextView
 /** The extensions' look, as in their banners: dark page, white text, grey for the rest, NotifyBridge's orange; one font. */
 object Ui {
     const val BG = 0xFF0F1115.toInt()
-    const val PANEL = 0xFF1C1F26.toInt()
+    // Sections in a card, the app list in alternate stripes inside it; buttons and panels a step lighter (29/11/2026:
+    // on one black page the long screen no longer showed what belonged to what)
+    const val CARD = 0xFF181B21.toInt()
+    const val STRIPE = 0xFF22262E.toInt()
+    const val FRAME = 0xFF3A3F4A.toInt()
+    const val PANEL = 0xFF2C3039.toInt()
     const val TEXT = 0xFFFFFFFF.toInt()
     const val MUTED = 0xFFC9CCD3.toInt()
     const val ACCENT = 0xFFFF5823.toInt()
@@ -21,7 +26,16 @@ object Ui {
 
     private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun rounded(c: Context, color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = c.dp(10).toFloat() }
+    fun rounded(c: Context, color: Int, radius: Int = 10) = GradientDrawable().apply { setColor(color); cornerRadius = c.dp(radius).toFloat() }
+
+    /** A section of the page: a card with its heading, apart from the next one. */
+    fun section(c: Context, title: String) = LinearLayout(c).apply {
+        orientation = LinearLayout.VERTICAL; background = rounded(c, CARD, 14).apply { setStroke(c.dp(1), FRAME) }
+        val p = c.dp(14); setPadding(p, c.dp(4), p, p)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = c.dp(16) }
+        addView(heading(c, title))
+    }
 
     fun text(c: Context, s: String = "", size: Float = 17f, color: Int = TEXT) = TextView(c).apply {
         text = s; textSize = size; setTextColor(color); typeface = REGULAR
@@ -29,7 +43,7 @@ object Ui {
 
     /** A small orange heading in spaced capitals, as "FOR HAMMERHEAD KAROO" in the banner. */
     fun heading(c: Context, s: String) = text(c, s.uppercase(), 14f, ACCENT).apply {
-        typeface = MEDIUM; letterSpacing = 0.12f; setPadding(0, c.dp(20), 0, c.dp(6))
+        typeface = MEDIUM; letterSpacing = 0.12f; setPadding(0, c.dp(12), 0, c.dp(6))
     }
 
     fun panel(c: Context, s: String) = text(c, s, 15f, MUTED).apply {

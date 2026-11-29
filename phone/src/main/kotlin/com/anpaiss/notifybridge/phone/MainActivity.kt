@@ -32,13 +32,14 @@ class MainActivity : AppCompatActivity() {
         fun button(label: String, primary: Boolean = false, action: () -> Unit) =
             Ui.button(this, label, primary).apply { setOnClickListener { action(); refresh() } }
         col.addView(Ui.text(this, "NotifyBridge", 28f).apply { typeface = Ui.MEDIUM })
-        col.addView(Ui.heading(this, "Bridge"))
-        col.addView(status)
+        val bridge = Ui.section(this, "Bridge")
+        col.addView(bridge)
+        bridge.addView(status)
         // Why pairing: shown until a Karoo is paired
         why = Ui.panel(this, "Why pair? Bluetooth reaches anyone nearby. Pairing gives this phone and your Karoo a secret key " +
             "of their own: every message travels encrypted, and only your Karoo can read it.")
-        col.addView(why)
-        col.addView(button("Pair a Karoo", primary = true) {
+        bridge.addView(why)
+        bridge.addView(button("Pair a Karoo", primary = true) {
             val s = BridgeService.instance ?: run { status.text = "Tap Start bridge first"; return@button }
             fun open() {
                 s.startPairing()
@@ -54,30 +55,31 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Cancel", null).show()
         })
         // Already granted: start now; otherwise once the user answers (onRequestPermissionsResult)
-        col.addView(button("Start bridge") {
+        bridge.addView(button("Start bridge") {
             if (BridgeService.canStart(this)) BridgeService.start(this)
             else requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT,
                 Manifest.permission.POST_NOTIFICATIONS), 1)
         })
-        col.addView(button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        bridge.addView(button("Notification access") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
         // Android 13+ greys out notification access for an app installed from an APK until it is allowed here
-        col.addView(button("App info (allow restricted settings)") {
+        bridge.addView(button("App info (allow restricted settings)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
-        col.addView(button("Send test") { BridgeService.send("NotifyBridge", "Test", "Hello Karoo, this is a test from the phone") })
-        col.addView(button("Refresh") {})
-        col.addView(button("Forget paired Karoos") {
+        bridge.addView(button("Send test") { BridgeService.send("NotifyBridge", "Test", "Hello Karoo, this is a test from the phone") })
+        bridge.addView(button("Refresh") {})
+        bridge.addView(button("Forget paired Karoos") {
             confirmDanger("The keys of every paired Karoo are deleted from this phone. No message reaches a Karoo " +
                 "until you pair it again, on the phone and on the Karoo.", "FORGET") {
                 BridgeService.instance?.forgetAll(); refresh()
             }
         })
         quickReplies(col)
-        col.addView(Ui.heading(this, "Sent to the Karoo"))
-        col.addView(Ui.text(this, "An app, and on WhatsApp or Slack a person, group or channel, appears here after its " +
+        val sent = Ui.section(this, "Sent to the Karoo")
+        col.addView(sent)
+        sent.addView(Ui.text(this, "An app, and on WhatsApp or Slack a person, group or channel, appears here after its " +
             "first message, switched off.", 15f, Ui.MUTED))
         apps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(apps)
+        sent.addView(apps)
         setContentView(ScrollView(this).apply { addView(col) })
         refresh()
     }
@@ -109,9 +111,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Quick replies from the Karoo: off by default; three fixed texts and one of the user's own
-    private fun quickReplies(col: LinearLayout) {
+    private fun quickReplies(page: LinearLayout) {
         val r = Replies(this)
-        col.addView(Ui.heading(this, "Quick replies"))
+        val col = Ui.section(this, "Quick replies")
+        page.addView(col)
         col.addView(Ui.text(this, "Answer a message from the Karoo with one of these texts: hold the message popup, " +
             "choose a text, hold to send. The messaging app sends it from this phone, to the person or the whole group, " +
             "as if you had replied from the notification. Only while the message's notification is still on the phone. " +
@@ -183,7 +186,15 @@ class MainActivity : AppCompatActivity() {
         else "Notification access: MISSING. Tap Notification access and turn NotifyBridge on. If its switch is greyed " +
             "out (\"Restricted setting\"): App info, the ⋮ menu at the top right, Allow restricted settings, then try again."
         apps.removeAllViews()
-        apps.addView(Switch(this).styled().apply {
+        // Each app with its chats in a block of its own, every other one on a lighter stripe, as rows of a table
+        var row = 0
+        fun block() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            if (row++ % 2 == 1) background = Ui.rounded(this@MainActivity, Ui.STRIPE, 8)
+            setPadding(24, 8, 24, 8)
+            apps.addView(this)
+        }
+        block().addView(Switch(this).styled().apply {
             text = "Calls"; isChecked = filter.calls
             setOnCheckedChangeListener { _, on -> filter.calls = on }
         })
@@ -191,6 +202,7 @@ class MainActivity : AppCompatActivity() {
         filter.seen.mapNotNull { pkg ->
             runCatching { pkg to packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
         }.sortedBy { it.second.lowercase() }.forEach { (pkg, label) ->
+            val apps = block()
             apps.addView(Switch(this).styled().apply {
                 text = label; isChecked = filter.allowed(pkg)
                 setOnCheckedChangeListener { _, on -> filter.setAllowed(pkg, on); refresh() }
