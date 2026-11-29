@@ -38,6 +38,12 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 **Quick replies** (optional, off until you switch them on in the phone app). Answer a message from the Karoo with one of four short texts: three fixed ones ("Riding, I'll call you later", "All good", "On my way") and one of your own, all written on the phone. Hold the message popup for a second, choose a text, then hold **Hold to send** until the bar fills: a bump on the trail or a tap by mistake sends nothing. The messaging app sends the reply from your phone, as if you had answered from its notification: to the person, or to the whole group (the Karoo says "(group)"). It works while the message's notification is still on the phone; once you have read it there or on a computer, the Karoo says the reply could not be sent. Tried with WhatsApp; Telegram, SMS and Slack show the same reply button on the phone.
 
+**Silence a chat until the end of the ride.** The same panel has a red **Silence** button: hold **Hold to silence** until the red bar fills, and that person or group stops reaching the Karoo. On the phone its switch goes off; when the ride ends it comes back on by itself, and the phone app asks whether to keep it off. It works with quick replies off too, for any app that tells which conversation a message belongs to: tried with WhatsApp and SMS.
+
+![Hold the popup, choose a quick reply or Silence, then hold to confirm](docs/quick-replies.png)
+
+![The Karoo confirms the silence; after the ride the phone app asks whether to keep it off](docs/silence.png)
+
 **inReach check** (optional). If you carry a Garmin inReach paired with the phone, the Karoo can warn you 1–2 minutes after the start when the inReach is neither connected to the phone nor seen nearby: off, or with its Bluetooth off. The warning is a full red screen with a siren every 10 seconds, until you tap it (the siren stops by itself after 10 minutes).
 
 ## Why it exists
@@ -79,7 +85,7 @@ To avoid every message twice, switch off the phone notifications of the Hammerhe
 
 ## How it works
 
-The phone app reads the notifications Android shows, through the notification access you grant, and keeps only those of the apps, people and groups you switched on. It sends each one as a short Bluetooth Low Energy message to the Karoo: the app's name, the title (the sender, or the group) and the text, shortened to fit one message. Besides the messages it only tells the Karoo, when asked, whether it is still subscribed, whether a Garmin inReach paired with the phone is connected and, if quick replies are on, their texts. It acts on a notification in one case only: a quick reply you sent from the Karoo, with quick replies switched on. Then it uses the notification's own reply button, as you would from the notification shade, with one of the texts you wrote on the phone. The Karoo sends only the number of the message and of the text, never words of its own: even someone holding your Karoo can send nothing but your texts, and only to a message that just arrived. With quick replies off, the phone ignores any request.
+The phone app reads the notifications Android shows, through the notification access you grant, and keeps only those of the apps, people and groups you switched on. It sends each one as a short Bluetooth Low Energy message to the Karoo: the app's name, the title (the sender, or the group) and the text, shortened to fit one message. Besides the messages it only tells the Karoo, when asked, whether it is still subscribed, whether a Garmin inReach paired with the phone is connected and, if quick replies are on, their texts. It acts on a notification in one case only: a quick reply you sent from the Karoo, with quick replies switched on. Then it uses the notification's own reply button, as you would from the notification shade, with one of the texts you wrote on the phone. The Karoo sends only the number of the message and of the text, never words of its own: even someone holding your Karoo can send nothing but your texts, and only to a message that just arrived. With quick replies off, the phone ignores any request. A silence from the Karoo does not touch the notification: the phone switches that chat off in its own list, and back on when the Karoo says the ride is over (or after 12 hours, if the Karoo cannot tell it).
 
 Everything after pairing is encrypted: the messages, and the answer about the link and the inReach. In clear there is only whether the Karoo is subscribed and paired.
 
@@ -90,12 +96,12 @@ The Karoo extension looks for the phone by the Bluetooth service it advertises, 
 - Pairing is an ECDH key exchange on P-256. The Karoo first sends only a hash of its public key and reveals the key after it has the phone's, so someone in between cannot try key after key until the codes match: one chance in a million. The six-digit code comes from the two public keys; comparing it is what proves no one is in between, so do compare it.
 - The shared key is derived from the ECDH secret and the two public keys. Each message is sealed with AES-256-GCM and a random nonce: a message altered on the way, or sealed with another key, is refused.
 - Each message carries its time, and the Karoo drops one older than 5 minutes: a message recorded on the air cannot be shown again later.
-- A quick reply goes from the Karoo to the phone sealed the same way, with its time: the phone refuses one that is not sealed with the paired Karoo's key, older than 5 minutes, or for a message already answered. Each message has a number of its own, usable once.
+- A quick reply goes from the Karoo to the phone sealed the same way, with its time: the phone refuses one that is not sealed with the paired Karoo's key, older than 5 minutes, or for a message already answered. Each message has a number of its own, usable once. A silence, and the end of the ride, are sealed the same way.
 - The keys stay in each app's private storage. A device nearby can still connect to the phone and see that something is sent, and when, but not what.
 
 ## Privacy
 
-No internet permission in either app, no account, no analytics. Your notifications go from the phone to the Karoo over Bluetooth and nowhere else, encrypted. The choices you make and your quick reply texts stay on the phone. Both apps keep a short log of their own in their private storage, for troubleshooting: times, app names, link events, never the text of a message, nor which reply went to whom.
+No internet permission in either app, no account, no analytics. Your notifications go from the phone to the Karoo over Bluetooth and nowhere else, encrypted. The choices you make and your quick reply texts stay on the phone. Both apps keep a short log of their own in their private storage, for troubleshooting: times, app names, link events, never the text of a message, nor which reply went to whom, nor which chat was silenced.
 
 ## Sibling extensions
 
@@ -116,6 +122,8 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 ## Changelog
 
 - **Next release** (not published yet)
+  - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
+  - Phone: WhatsApp group names in the list without the unread count ("Family (2 messages)") and in alphabetical order.
   - Quick replies from the Karoo, off until you switch them on in the phone app: hold the message popup, choose one of four texts (three fixed, one of your own), hold to send. The messaging app sends it from the phone. Tried on 27/11/2026 with WhatsApp during a test ride, not yet on a real ride.
   - Phone: says "Paired with a Karoo" instead of a count, which grew with every new pairing of the same Karoo ("Paired Karoo: 3" with one Karoo).
   - Phone: a WhatsApp message no longer reaches the Karoo twice. WhatsApp posts each message again a few seconds later, silently; that copy is no longer sent.
