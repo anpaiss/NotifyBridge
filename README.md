@@ -113,7 +113,7 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 ## Is it safe?
 
 - The code is all here, open source.
-- Both APKs of each release are checked on VirusTotal, and the release notes link the reports. Version 1.2.0: [NotifyBridge.apk](https://www.virustotal.com/gui/file/548a5d1c0e34021d99f4e9c5abd9233e438cccf88ce39dbdbe7878f3d1f62cc7), [NotifyBridge-phone.apk](https://www.virustotal.com/gui/file/308df9ad18071d124975a7d78888aef6522213363db8a030cb85974bb5fa9919).
+- Both APKs of each release are checked on VirusTotal, and the release notes link the reports. Version 1.2.0: none of the 66 engines flag [NotifyBridge.apk](https://www.virustotal.com/gui/file/548a5d1c0e34021d99f4e9c5abd9233e438cccf88ce39dbdbe7878f3d1f62cc7) or [NotifyBridge-phone.apk](https://www.virustotal.com/gui/file/308df9ad18071d124975a7d78888aef6522213363db8a030cb85974bb5fa9919).
 - Compare the SHA-256 in the release notes with the files you downloaded (`certutil -hashfile NotifyBridge.apk SHA256` on Windows, `sha256sum NotifyBridge.apk` elsewhere). Version 1.2.0:
   - `NotifyBridge.apk`: `548a5d1c0e34021d99f4e9c5abd9233e438cccf88ce39dbdbe7878f3d1f62cc7`
   - `NotifyBridge-phone.apk`: `308df9ad18071d124975a7d78888aef6522213363db8a030cb85974bb5fa9919`
