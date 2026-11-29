@@ -196,12 +196,29 @@ class MainActivity : AppCompatActivity() {
                 setOnCheckedChangeListener { _, on -> filter.setAllowed(pkg, on); refresh() }
             })
             // The people and groups of WhatsApp and Slack, indented under it while the app is on
-            if (filter.allowed(pkg)) filter.chats(pkg).sortedBy { it.name.lowercase() }.forEach { c ->
+            // Other apps: only the chats silenced from the Karoo or kept off since
+            val chats = if (pkg in Filter.CHAT_APPS) filter.chats(pkg) else filter.silencedChats(pkg)
+            if (filter.allowed(pkg)) chats.sortedBy { it.name.lowercase() }.forEach { c ->
                 apps.addView(Switch(this).styled(15f).apply {
-                    text = if (c.group) "${c.name} · group" else c.name
-                    setTextColor(Ui.MUTED); setPadding(64, 0, 0, 0); isChecked = filter.chatAllowed(c.key)
-                    setOnCheckedChangeListener { _, on -> filter.setChatAllowed(c.key, on) }
+                    text = (if (c.group) "${c.name} · group" else c.name) +
+                        if (filter.mutedNow(c.key)) " · silenced for this ride" else ""
+                    setTextColor(Ui.MUTED); setPadding(64, 0, 0, 0); isChecked = filter.chatOn(c.key)
+                    setOnCheckedChangeListener { _, on -> filter.setChatOn(c.key, on) }
                 })
+                // Silenced from the Karoo on the last ride, back on now: keep it off?
+                if (filter.mutedLast(c.key)) {
+                    apps.addView(Ui.text(this, "Silenced from the Karoo on the last ride. Keep it off?", 15f, Ui.TEXT)
+                        .apply { setPadding(64, 0, 0, 0) })
+                    apps.addView(android.widget.LinearLayout(this).apply {
+                        setPadding(64, 0, 0, 0)
+                        fun half(label: String, keepOff: Boolean) = addView(Ui.button(this@MainActivity, label, primary = keepOff).apply {
+                            setOnClickListener { filter.answerMute(c.key, keepOff); refresh() }
+                        }, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { marginEnd = 16 })
+                        half("Keep it off", true)
+                        half("Leave it on", false)
+                    })
+                }
             }
         }
     }

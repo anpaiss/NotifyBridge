@@ -70,13 +70,19 @@ class BridgeService : Service() {
             ctx.startForegroundService(Intent(ctx, BridgeService::class.java))
         }
 
-        /** [replyId]: the number of a message the Karoo may answer with a quick reply; [group]: it goes to a group. */
-        fun send(app: String, title: String, text: String, call: Boolean = false, replyId: Int? = null, group: Boolean = false) {
+        /** [replyId]: the number of a message the Karoo may answer with a quick reply ([canReply]) or whose chat it may
+         *  silence ([canMute]); [group]: it goes to a group. */
+        fun send(app: String, title: String, text: String, call: Boolean = false, replyId: Int? = null, group: Boolean = false,
+                 canReply: Boolean = false, canMute: Boolean = false) {
             val s = instance ?: run { FileLog.w("not running: '$app' dropped"); return }
             // "t": the Karoo drops a message much older than now, so one recorded on the air cannot be shown again later
             val j = JSONObject().put("app", app).put("title", title).put("text", text).put("call", call)
                 .put("t", System.currentTimeMillis())
-            if (replyId != null) { j.put("id", replyId); if (group) j.put("g", 1) }
+            if (replyId != null) {
+                j.put("id", replyId).put("r", if (canReply) 1 else 0)
+                if (canMute) j.put("m", 1)
+                if (group) j.put("g", 1)
+            }
             s.notifyAll(j)
         }
         /** A quick reply older than this is refused, as the Karoo refuses an old message. */
@@ -288,6 +294,9 @@ class BridgeService : Service() {
                         status = statusLine()
                     }
                     7 -> replies[a] = byteArrayOf(8, quickReply(a, body).toByte())
+                    // Silence the chat of a message for the ride; the ride is over (29/11/2026)
+                    9 -> replies[a] = byteArrayOf(10, (fresh(a, body, "silence")?.let { Listener.instance?.mute(it.optInt("id", -1)) } ?: 4).toByte())
+                    11 -> replies[a] = byteArrayOf(12, (fresh(a, body, "ride end")?.let { Listener.instance?.rideEnded(); 0 } ?: 4).toByte())
                     else -> ok = false
                 }
             }
@@ -307,12 +316,18 @@ class BridgeService : Service() {
 
     // Only from the paired Karoo (the seal), only recent, each message number once (Listener.reply)
     private fun quickReply(address: String, body: ByteArray): Int {
-        val key = sessions[address] ?: run { FileLog.w("quick reply from $address: not paired"); return 4 }
-        val j = PairCrypto.open(key, body)?.let { runCatching { JSONObject(it.decodeToString()) }.getOrNull() }
-            ?: run { FileLog.w("quick reply from $address: not sealed with its key"); return 4 }
-        val age = System.currentTimeMillis() - j.optLong("t", 0L)
-        if (age !in -MAX_AGE_MS..MAX_AGE_MS) { FileLog.w("quick reply ${age / 1000} s old: refused"); return 4 }
+        val j = fresh(address, body, "quick reply") ?: return 4
         return Listener.instance?.reply(j.optInt("id", -1), j.optInt("r", -1)) ?: 3
+    }
+
+    /** A request [what] of the paired Karoo: sealed with its key and at most 5 minutes old, else null. */
+    private fun fresh(address: String, body: ByteArray, what: String): JSONObject? {
+        val key = sessions[address] ?: run { FileLog.w("$what from $address: not paired"); return null }
+        val j = PairCrypto.open(key, body)?.let { runCatching { JSONObject(it.decodeToString()) }.getOrNull() }
+            ?: run { FileLog.w("$what from $address: not sealed with its key"); return null }
+        val age = System.currentTimeMillis() - j.optLong("t", 0L)
+        if (age !in -MAX_AGE_MS..MAX_AGE_MS) { FileLog.w("$what ${age / 1000} s old: refused"); return null }
+        return j
     }
 
     // In clear only "subscribed" and "paired": the inReach's address goes to a paired Karoo only, sealed

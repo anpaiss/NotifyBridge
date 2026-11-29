@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.anpaiss.notifybridge.karoo.popupturn.PopupTurn
 
@@ -54,7 +55,7 @@ class MessagePopup(private val context: Context) {
     }
 
     /** A message that can be answered: to whom (as the Karoo shows it), the phone's texts, and how to send text [i]. */
-    class Reply(val to: String, val texts: List<String>, val send: (Int) -> Unit)
+    class Reply(val to: String, val texts: List<String>, val send: (Int) -> Unit, val mute: (() -> Unit)? = null)
 
     private fun sizes(): Pair<Float, Float> =
         TEXT_SIZES[context.getSharedPreferences("bridge", Context.MODE_PRIVATE).getString(TEXT_SIZE, DEFAULT_TEXT_SIZE)]
@@ -84,7 +85,11 @@ class MessagePopup(private val context: Context) {
             setShadowLayer(dp(2f), 0f, dp(1f), 0xB3000000.toInt())
         }
         val small = TextView(context).apply {
-            text = if (reply != null) "$app  ·  hold to reply" else app
+            text = when {
+                reply == null -> app
+                reply.texts.isNotEmpty() -> "$app  ·  hold to reply"
+                else -> "$app  ·  hold to silence"
+            }
             textSize = smallSp
             setTextColor(0xFFFFFFFF.toInt())
         }
@@ -156,8 +161,10 @@ class MessagePopup(private val context: Context) {
 
     // A big button, one per row: easy to hit with gloves
     private fun button(s: String, sp: Float, color: Int, onClick: () -> Unit) = label(s, sp, bold = true).apply {
-        val p = dp(14f).toInt(); setPadding(p, p, p, p)
-        minHeight = dp(64f).toInt(); gravity = Gravity.CENTER_VERTICAL
+        // 56 dp (9 mm): with four texts, one on two lines, and the Silence row the panel still fits the 800 px
+        // screen; at 64 dp its last row was cut (29/11/2026)
+        setPadding(dp(14f).toInt(), dp(8f).toInt(), dp(14f).toInt(), dp(8f).toInt())
+        minHeight = dp(56f).toInt(); gravity = Gravity.CENTER_VERTICAL
         background = box(color, 8f)
         setOnClickListener { onClick() }
     }
@@ -171,26 +178,41 @@ class MessagePopup(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             background = box(context.getColor(R.color.reply_panel))
-            addView(label("REPLY TO ${reply.to}", smallSp, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            addView(label(if (reply.texts.isNotEmpty()) "REPLY TO ${reply.to}" else reply.to.uppercase(), smallSp, bold = true)
+                .apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
             reply.texts.forEachIndexed { i, t ->
-                addView(button(t, bigSp * 0.8f, context.getColor(R.color.reply_button)) { confirm(reply, i) }, rowParams())
+                addView(button(t, bigSp * 0.8f, context.getColor(R.color.reply_button)) {
+                    confirm("SEND", "\u201C$t\u201D", "to ${reply.to}", "HOLD TO SEND", R.color.reply_ok) { reply.send(i) }
+                }, rowParams())
             }
-            addView(button("Cancel", smallSp, 0xFF000000.toInt()) { remove() }, rowParams())
+            // Silence and Cancel share the last row: with four texts a sixth row would leave the screen
+            addView(LinearLayout(context).apply {
+                isBaselineAligned = false
+                val half = { LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+                reply.mute?.let { mute ->
+                    addView(button("Silence", smallSp, context.getColor(R.color.mute_button)) {
+                        confirm("SILENCE", reply.to, "until the end of the ride", "HOLD TO SILENCE", R.color.mute_fill, mute)
+                    }, half().apply { marginEnd = dp(8f).toInt() })
+                }
+                addView(button("Cancel", smallSp, 0xFF000000.toInt()) { remove() }, half())
+            }, rowParams())
         }
-        overlay(root, PANEL_MS)
+        // Should it still not fit (Large text, long texts), it scrolls rather than losing its last row
+        overlay(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(root) }, PANEL_MS)
     }
 
-    /** "Send ... to ...?" and a bar to hold for 1 s: lifting the finger before the end sends nothing. */
-    private fun confirm(reply: Reply, i: Int) = messageTurn.request(PopupTurn.PRIORITY_MESSAGE, CONFIRM_MS) {
+    /** "[verb] [what] [detail]" and a bar to hold for 1 s: lifting the finger before the end does nothing. */
+    private fun confirm(verb: String, what: String, detail: String, hold: String, fillColor: Int, action: () -> Unit) =
+        messageTurn.request(PopupTurn.PRIORITY_MESSAGE, CONFIRM_MS) {
         removeView()
         val (bigSp, smallSp) = sizes()
         val pad = dp(12f).toInt()
         val barH = dp(72f).toInt()
-        val fill = View(context).apply { background = box(context.getColor(R.color.reply_ok), 8f) }
+        val fill = View(context).apply { background = box(context.getColor(fillColor), 8f) }
         val bar = FrameLayout(context).apply {
             background = box(context.getColor(R.color.reply_button), 8f)
             addView(fill, FrameLayout.LayoutParams(0, barH))
-            addView(label("HOLD TO SEND", bigSp * 0.8f, bold = true).apply { gravity = Gravity.CENTER },
+            addView(label(hold, bigSp * 0.8f, bold = true).apply { gravity = Gravity.CENTER },
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, barH))
         }
         var anim: ValueAnimator? = null
@@ -206,7 +228,7 @@ class MessagePopup(private val context: Context) {
                             override fun onAnimationEnd(a: Animator) {
                                 if (cancelled || current == null) return
                                 remove()
-                                reply.send(i)
+                                action()
                             }
                         })
                         start()
@@ -223,17 +245,17 @@ class MessagePopup(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             background = box(context.getColor(R.color.reply_panel))
-            addView(label("SEND", smallSp, bold = true))
-            addView(label("\u201C${reply.texts[i]}\u201D", bigSp, bold = true))
-            addView(label("to ${reply.to}", smallSp).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            addView(label(verb, smallSp, bold = true))
+            addView(label(what, bigSp, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            addView(label(detail, smallSp).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
             addView(bar, rowParams())
             addView(button("Cancel", smallSp, 0xFF000000.toInt()) { remove() }, rowParams())
         }
         overlay(root, CONFIRM_MS)
     }
 
-    /** How a quick reply went, in a short popup at the bottom. Callable from any thread. */
-    fun result(ok: Boolean, text: String) = show(text, "Quick reply", if (ok) R.color.reply_ok else R.color.reply_fail)
+    /** How a quick reply (or a silence: [what]) went, in a short popup at the bottom. Callable from any thread. */
+    fun result(ok: Boolean, text: String, what: String = "Quick reply") = show(text, what, if (ok) R.color.reply_ok else R.color.reply_fail)
 
     /**
      * The last messages, newest first, from a tap on the Messages field (21/11/2026): each in the colour

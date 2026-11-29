@@ -18,6 +18,11 @@ class Listener : NotificationListenerService() {
     private val replyKeys = object : LinkedHashMap<Int, String>() {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, String>) = size > 20
     }
+    // Silence from the Karoo: the chat ("pkg|chat id") of each message sent from a chat of Filter.CHAT_APPS, by the
+    // same number. It does not depend on the notification: a chat can be silenced after its message was read
+    private val muteKeys = object : LinkedHashMap<Int, Filter.Chat>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<Int, Filter.Chat>) = size > 20
+    }
     // A random start: a frame recorded before the phone restarted does not match a new message
     private var nextReplyId = java.security.SecureRandom().nextInt(1_000_000)
 
@@ -88,6 +93,18 @@ class Listener : NotificationListenerService() {
         return if (ok) 0 else 3
     }
 
+    /** The Karoo silences the chat of message [id] for the ride: 0 done, 1 unknown or used number. */
+    @Synchronized fun mute(id: Int): Int {
+        val chat = muteKeys.remove(id) ?: run { FileLog.i("silence: unknown or used number"); return 1 }
+        filter.muteForRide(chat)
+        // Never which chat in the log
+        FileLog.i("chat silenced for the ride in ${chat.key.substringBefore('|')}")
+        return 0
+    }
+
+    /** The Karoo's ride is over: the silenced chats back on. */
+    fun rideEnded() { if (filter.endRideMutes()) FileLog.i("ride ended: silenced chats back on") }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val n = sbn.notification
         if (sbn.packageName == SLACK && debuggable) slackShape(sbn)
@@ -111,19 +128,26 @@ class Listener : NotificationListenerService() {
         // WhatsApp, Slack: the person, group or channel, by the fixed id of the chat; a group's name is the conversation title.
         // Only the chosen chats pass: a notification with no chat id is not one of them
         val chatApp = !call && sbn.packageName in Filter.CHAT_APPS
-        val chat = if (chatApp) n.shortcutId?.let { "${sbn.packageName}|$it" } else null
-        if (chat != null) filter.sawChat(chat,
-            chatName(sbn.packageName, n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString() ?: title),
-            n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
-        val blocked = if (call) !filter.calls else !filter.allowed(sbn.packageName) || (chatApp && (chat == null || !filter.chatAllowed(chat)))
-        if (blocked) { FileLog.i("blocked: ${chat ?: sbn.packageName}${if (chatApp && chat == null) " (no chat: $title)" else ""}"); return }
+        // The chat of any app that gives one (a conversation's shortcut): it can be silenced from the Karoo
+        val chat = if (!call) n.shortcutId?.let { "${sbn.packageName}|$it" } else null
+        val group = n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+        val chatName = chatName(sbn.packageName, n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString() ?: title)
+        if (chatApp && chat != null) filter.sawChat(chat, chatName, group)
+        if (filter.expireMutes()) FileLog.i("silences older than 12 h: chats back on")
+        val blocked = if (call) !filter.calls else !filter.allowed(sbn.packageName) ||
+            (chatApp && chat == null) || (chat != null && !filter.chatOn(chat))
+        // The other apps' chat ids (an SMS: a phone number) stay out of the log
+        if (blocked) { FileLog.i("blocked: ${(if (chatApp) chat else null) ?: sbn.packageName}" +
+            "${if (chatApp && chat == null) " (no chat: $title)" else ""}${if (!chatApp && chat != null && !filter.chatOn(chat)) " (chat kept off)" else ""}"); return }
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }
             .getOrDefault(sbn.packageName)
-        // A number for a quick reply, when replies are on and the notification has a reply button
-        val replyId = if (!call && replies.on && replyAction(n) != null)
-            synchronized(this) { (++nextReplyId).also { replyKeys[it] = sbn.key } } else null
-        FileLog.i("notification from ${sbn.packageName}${if (call) " (call)" else ""}${if (replyId != null) " (can reply)" else ""}")
-        BridgeService.send(app, title, text, call, replyId, n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION))
+        // A number for a quick reply (replies on and a reply button) and for silencing the chat (a chat of CHAT_APPS)
+        val canReply = !call && replies.on && replyAction(n) != null
+        val id = if (canReply || chat != null) synchronized(this) {
+            (++nextReplyId).also { if (canReply) replyKeys[it] = sbn.key; if (chat != null) muteKeys[it] = Filter.Chat(chat, chatName, group) }
+        } else null
+        FileLog.i("notification from ${sbn.packageName}${if (call) " (call)" else ""}${if (canReply) " (can reply)" else ""}")
+        BridgeService.send(app, title, text, call, id, group, canReply = canReply, canMute = chat != null)
     }
 
     // Slack: a channel's thread has the channel's id but a title of its own, "Thread in #name" in the phone's
@@ -182,6 +206,8 @@ class Listener : NotificationListenerService() {
         FileLog.i("actions shape: pkg=${sbn.packageName} k=$k post=${sbn.postTime}" +
             " alertOnce=${n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0} summary=${n.flags and Notification.FLAG_GROUP_SUMMARY != 0}" +
             " category=${n.category} style=${x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')}" +
+            // Whether the app gives a chat id (it can be silenced from the Karoo); never the id: it holds phone numbers
+            " chatId=${if (n.shortcutId.isNullOrEmpty()) "-" else "y"} isGroup=${x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)}" +
             " messages=${msgs?.size ?: 0} lastFromMe=${lastFromMe(n)}" +
             " inputHistory=${x.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)?.size ?: 0}" +
             " actions=[${acts.joinToString { act(it) }}] wear=[${wear.joinToString { act(it, title = false) }}]")

@@ -11,4 +11,6 @@
     <color name="reply_fail">#B71C1C</color>
     <color name="reply_panel">#F0202020</color>
     <color name="reply_button">#FF3A3D45</color>
+    <color name="mute_button">#FF8E1B1B</color>
+    <color name="mute_fill">#FFE53935</color>
 </resources>

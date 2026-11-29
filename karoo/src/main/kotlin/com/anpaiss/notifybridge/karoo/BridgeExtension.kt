@@ -171,6 +171,38 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
 
     private val replyTimeout = Runnable { FileLog.i("quick reply: no answer"); popup.result(false, "Not sent: no answer from the phone") }
 
+    // Silence a chat for the ride (29/11/2026): the phone turns its switch off and back on when we say the ride is over
+    private var muteTo = ""
+    // A chat was silenced on this ride: tell the phone at its end, again at the next link if it was down then
+    // Kept in the prefs: the extension restarted mid-ride (a reinstall, the Karoo closing it) forgot it (29/11/2026)
+    private var unmutePending: Boolean
+        get() = prefs.getBoolean("unmute_pending", false)
+        set(v) = prefs.edit().putBoolean("unmute_pending", v).apply()
+
+    /** Silence the chat of message [id] until the end of the ride; the phone answers on PAIR (10). */
+    private fun sendMute(id: Int, to: String) = main.post {
+        val key = session
+        if (gatt == null || key == null) { popup.result(false, "Not silenced: no link to the phone", "Silence"); return@post }
+        FileLog.i("silence: asking the phone")
+        muteTo = to
+        val body = JSONObject().put("id", id).put("t", System.currentTimeMillis()).toString().toByteArray()
+        write(PAIR, byteArrayOf(9) + PairCrypto.seal(key, body))
+        read(PAIR)
+        main.removeCallbacks(muteTimeout)
+        main.postDelayed(muteTimeout, 10_000L)
+    }
+
+    private val muteTimeout = Runnable { FileLog.i("silence: no answer"); popup.result(false, "Not silenced: no answer from the phone", "Silence") }
+
+    /** The ride is over: the phone switches the silenced chats back on. */
+    private fun sendRideEnd() = main.post {
+        val key = session ?: return@post
+        if (gatt == null || !unmutePending) return@post
+        FileLog.i("ride end: telling the phone")
+        write(PAIR, byteArrayOf(11) + PairCrypto.seal(key, JSONObject().put("t", System.currentTimeMillis()).toString().toByteArray()))
+        read(PAIR)
+    }
+
     // The answers to our writes of PAIR, by their first byte (see BridgeService on the phone)
     private fun onPairReply(v: ByteArray) {
         if (v.isEmpty()) return
@@ -203,9 +235,22 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
                     2 -> "Not sent: replies are off on the phone"
                     else -> "Not sent: the phone could not send it"
                 }) }
+            10 -> { main.removeCallbacks(muteTimeout)
+                val code = v.getOrNull(1)?.toInt()
+                FileLog.i("silence: answer $code")
+                if (code == 0) unmutePending = true
+                popup.result(code == 0, when (code) {
+                    0 -> "Silenced: $muteTo, until the end of the ride"
+                    1 -> "Not silenced: the phone no longer knows this message"
+                    else -> "Not silenced: the phone could not do it"
+                }, "Silence") }
+            12 -> { FileLog.i("ride end: answer ${v.getOrNull(1)?.toInt()}")
+                if (v.getOrNull(1)?.toInt() == 0 && !riding) unmutePending = false }
             6 -> { session = if (v.getOrNull(1)?.toInt() == 1) storedKey() else null
                 linkState = if (session != null) "paired, connected" else "connected, but the phone does not know this Karoo: pair again"
-                FileLog.i("hello: ${if (session != null) "paired" else "unknown to the phone"}") }
+                FileLog.i("hello: ${if (session != null) "paired" else "unknown to the phone"}")
+                // The link was down at the end of the ride
+                if (session != null && unmutePending && !riding) sendRideEnd() }
         }
     }
 
@@ -223,6 +268,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
                 if (!now) main.removeCallbacks(inReachCheck)
                 // The list of the Messages field lives only for the ride
                 if (!now && riding) main.post { MessageLog.clear() }
+                if (!now && riding && unmutePending) sendRideEnd()
                 riding = now
             }
         }
@@ -497,12 +543,16 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             ))
             // Riding: our popup at the bottom, or the Karoo's alert at the top without the overlay permission
             if (riding && popup.canShow()) {
-                // A number from the phone: this message has a reply button there, and replies are on
+                // A number from the phone: this message has a reply button there and replies are on ("r", missing from
+                // phones before 29/11), and/or its chat can be silenced ("m")
                 val id = j.optInt("id", 0)
-                val texts = replyTexts
-                val reply = if (id != 0 && texts.isNotEmpty()) MessagePopup.Reply(
-                    to = title.ifEmpty { app } + if (j.optInt("g", 0) == 1) " (group)" else "", texts = texts,
-                ) { r -> sendReply(id, r) } else null
+                val texts = if (id != 0 && j.optInt("r", 1) == 1) replyTexts else emptyList()
+                val canMute = id != 0 && j.optInt("m", 0) == 1
+                val to = title.ifEmpty { app } + if (j.optInt("g", 0) == 1) " (group)" else ""
+                val reply = if (texts.isNotEmpty() || canMute) MessagePopup.Reply(
+                    to = to, texts = texts, send = { r -> sendReply(id, r) },
+                    mute = if (canMute) { { sendMute(id, to) } } else null,
+                ) else null
                 popup.show(message, app, appColor(app), reply)
                 karoo.dispatch(PlayBeepPattern(if (j.optBoolean("call")) CALL_BEEP else MESSAGE_BEEP))
             }
