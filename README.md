@@ -76,7 +76,7 @@ Once installed it appears in the Karoo **Extensions** library, and the Karoo che
 
 1. On the phone tap **Pair a Karoo**. You then have 2 minutes.
 2. On the Karoo open **NotifyBridge** and tap **Pair with phone**.
-3. Both screens show a six-digit code. If it is the same, tap **Same code: pair** on both. The phone then says "Paired Karoo: 1", the Karoo "Messages encrypted".
+3. Both screens show a six-digit code. If it is the same, tap **Same code: pair** on both. The phone then says "Paired with a Karoo", the Karoo "Messages encrypted".
 4. Tap **Send test** on the phone: during a ride it appears as the popup, otherwise in the Karoo's notification centre.
 
 Until they are paired, no message reaches the Karoo. Pairing again (a new phone, a reinstalled app) asks first and replaces the key only when the new pairing succeeds. **Forget paired Karoos** on the phone deletes the keys, after a red warning.
@@ -121,9 +121,11 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 
 ## Changelog
 
-- **Next release** (not published yet)
+- **1.2.0** (29/11/2026)
   - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. On by default, with a switch in the phone app to turn it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
   - Phone: WhatsApp group names in the list without the unread count ("Family (2 messages)") and in alphabetical order.
+  - Phone: each section in a framed card, Replies and silence together, and the app list in alternate stripes, each app with its people and groups in one block.
+  - Phone: the first line shows the bridge's live state (Karoos connected and paired); it could read "stopped" while the bridge was running.
   - Quick replies from the Karoo, off until you switch them on in the phone app: hold the message popup, choose one of four texts (three fixed, one of your own), hold to send. The messaging app sends it from the phone. Tried on 27/11/2026 with WhatsApp during a test ride, not yet on a real ride.
   - Phone: says "Paired with a Karoo" instead of a count, which grew with every new pairing of the same Karoo ("Paired Karoo: 3" with one Karoo).
   - Phone: a WhatsApp message no longer reaches the Karoo twice. WhatsApp posts each message again a few seconds later, silently; that copy is no longer sent.
