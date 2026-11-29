@@ -152,8 +152,8 @@ class Listener : NotificationListenerService() {
 
     // Slack: a channel's thread has the channel's id but a title of its own, "Thread in #name" in the phone's
     // language: keep "#name", so the chat's name does not change with each message (a channel name has no '#')
-    private fun chatName(pkg: String, name: String) =
-        if (pkg == SLACK && '#' in name) name.substring(name.lastIndexOf('#')) else name
+    private fun chatName(pkg: String, name: String) = cleanName(
+        if (pkg == SLACK && '#' in name) name.substring(name.lastIndexOf('#')) else name)
 
     private val debuggable by lazy { applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 }
 
@@ -231,6 +231,13 @@ class Listener : NotificationListenerService() {
         @Volatile var instance: Listener? = null
         private const val SLACK = "com.Slack"
         private const val DEBUG_REPLY = "com.anpaiss.notifybridge.phone.DEBUG_REPLY"
+
+        /** A chat's name for the list: WhatsApp adds an invisible direction mark (it sorted the group last) and,
+         *  with several unread, a count in the phone's language, "Group (2 messaggi)", that changed at every message. */
+        internal fun cleanName(name: String) = name
+            .replace(Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+            .replace(Regex("\\s*\\(\\d+\\s+\\p{L}+\\)$"), "")
+            .trim()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
