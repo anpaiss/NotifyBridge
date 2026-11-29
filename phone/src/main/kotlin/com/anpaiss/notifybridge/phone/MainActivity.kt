@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
         // From the stored keys: they are there also while the bridge is stopped
         val paired = PairStore(this).count
         why.visibility = if (paired == 0) android.view.View.VISIBLE else android.view.View.GONE
-        status.text = "Bridge: ${BridgeService.status}\n" +
+        status.text = "Bridge: ${BridgeService.statusNow()}\n" +
             (if (paired > 0) "Paired with a Karoo ✓ messages encrypted\n" else "No Karoo paired yet: tap Pair a Karoo\n") +
             if (access) "Notification access: granted ✓"
         else "Notification access: MISSING. Tap Notification access and turn NotifyBridge on. If its switch is greyed " +

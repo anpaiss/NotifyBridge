@@ -60,6 +60,10 @@ class BridgeService : Service() {
         @Volatile var instance: BridgeService? = null
         @Volatile var status: String = "stopped"
 
+        /** For the app: with the bridge running, its live state. On 29/11/2026 the app read "stopped" with the
+         *  bridge running and sending (no "bridge stopped" in the log); not reproduced since. */
+        fun statusNow(): String = instance?.let { if (status == "stopped") it.statusLine() else null } ?: status
+
         /** Both Bluetooth permissions granted: without them Android kills the app as the service goes foreground. */
         fun canStart(ctx: Context) = listOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
             .all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -130,7 +134,7 @@ class BridgeService : Service() {
         status = statusLine()
     }
 
-    private fun statusLine() = "advertising, ${subscribers.size} Karoo connected, ${sessions.size} paired"
+    fun statusLine() = "advertising, ${subscribers.size} Karoo connected, ${sessions.size} paired"
     private var sent = 0
     private val main = Handler(Looper.getMainLooper())
 
