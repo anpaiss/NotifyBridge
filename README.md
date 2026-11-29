@@ -125,11 +125,9 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
   - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. On by default, with a switch in the phone app to turn it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
   - Phone: WhatsApp group names in the list without the unread count ("Family (2 messages)") and in alphabetical order.
   - Phone: each section in a framed card, Replies and silence together, and the app list in alternate stripes, each app with its people and groups in one block.
-  - Phone: the first line shows the bridge's live state (Karoos connected and paired); it could read "stopped" while the bridge was running.
+  - Phone: the first line shows the bridge's live state (Karoos connected and paired).
   - Quick replies from the Karoo, off until you switch them on in the phone app: hold the message popup, choose one of four texts (three fixed, one of your own), hold to send. The messaging app sends it from the phone. Tried on 27/11/2026 with WhatsApp during a test ride, not yet on a real ride.
   - Phone: says "Paired with a Karoo" instead of a count, which grew with every new pairing of the same Karoo ("Paired Karoo: 3" with one Karoo).
-  - Phone: a WhatsApp message no longer reaches the Karoo twice. WhatsApp posts each message again a few seconds later, silently; that copy is no longer sent.
-  - Phone: your own reply no longer comes back to the Karoo. After you answer from the phone (WhatsApp, SMS, Slack), the app shows the conversation again with your message last; that is no longer sent. Checked on the phone with WhatsApp and Slack, not yet during a ride.
 - **1.1.0** (26/11/2026)
   - Slack, like WhatsApp: each direct message and each channel is switched on or off on its own in the phone app. A new one appears after its first message, switched off. A channel's threads go with the channel and keep its name.
     Checked on 24/11/2026 with a Samsung Galaxy S25 Ultra and a Karoo 3, during a test ride: Slack direct messages came through as popups on the ride screen and in the Karoo's notification centre. Channels and threads not tried yet. While Slack's notifications are paused (Do Not Disturb, or a notification schedule), Slack posts no notification on the phone and nothing reaches the Karoo.
