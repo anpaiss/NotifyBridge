@@ -97,6 +97,8 @@ class BridgeService : Service() {
     private var server: BluetoothGattServer? = null
     private val subscribers = ConcurrentHashMap<String, BluetoothDevice>()
     private val mtu = ConcurrentHashMap<String, Int>()
+    /** The last check sealed for each Karoo, for the parts of a long read. */
+    private val checks = ConcurrentHashMap<String, ByteArray>()
     private val store by lazy { PairStore(this) }
     // The key of each connected Karoo that said hello with an id this phone knows
     private val sessions = ConcurrentHashMap<String, ByteArray>()
@@ -233,7 +235,7 @@ class BridgeService : Service() {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 FileLog.i("connected: ${device.address}")
             } else {
-                subscribers.remove(device.address); mtu.remove(device.address)
+                subscribers.remove(device.address); mtu.remove(device.address); checks.remove(device.address)
                 sessions.remove(device.address); replies.remove(device.address)
                 FileLog.i("disconnected: ${device.address}")
             }
@@ -312,7 +314,11 @@ class BridgeService : Service() {
         // longer is), sealed with its key once paired. PAIR: the answer to its last write. A value longer than
         // one packet is read in parts, from [offset]
         override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic) {
-            val value = if (characteristic.uuid == PAIR) replies[device.address] ?: byteArrayOf(0) else check(device.address)
+            // The check is sealed with a new nonce each time: a long one (four long texts) is read in several
+            // parts, all from the same sealed packet, made at offset 0 (30/11/2026)
+            val value = if (characteristic.uuid == PAIR) replies[device.address] ?: byteArrayOf(0)
+                else if (offset == 0) check(device.address).also { checks[device.address] = it }
+                else checks[device.address] ?: check(device.address)
             val part = if (offset >= value.size) ByteArray(0) else value.copyOfRange(offset, value.size)
             server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, part)
         }

@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    // Quick replies from the Karoo: off by default; three fixed texts and one of the user's own
+    // Quick replies from the Karoo: off by default; four texts, all written here
     private fun quickReplies(page: LinearLayout) {
         val r = Replies(this)
         val col = Ui.section(this, "Replies and silence")
@@ -123,28 +123,36 @@ class MainActivity : AppCompatActivity() {
             text = "Allow replies from the Karoo"; isChecked = r.on
             setOnCheckedChangeListener { _, on -> r.on = on }
         })
-        Replies.FIXED.forEachIndexed { i, t -> col.addView(Ui.text(this, "${i + 1}. $t")) }
-        // The own text is kept only with Save, which says so: typing alone gave no sign it was kept (27/11/2026)
+        // All four texts can be changed, so they can be in the rider's own language (30/11/2026, asked on Reddit).
+        // They are kept only with Save, which says so: typing alone gave no sign it was kept (27/11/2026)
+        col.addView(Ui.text(this, "Write them in your own language, up to ${Replies.MAX_LEN} characters each, " +
+            "so each fits a Karoo button. Leave one empty to drop it.", 15f, Ui.MUTED))
         val saved = Ui.text(this, "", 15f, Ui.MUTED)
-        val edit = android.widget.EditText(this).apply {
-            hint = "4. Your own text (optional)"; setText(r.custom); setSingleLine()
-            textSize = 17f; typeface = Ui.REGULAR; setTextColor(Ui.TEXT); setHintTextColor(Ui.MUTED)
-            filters = arrayOf(android.text.InputFilter.LengthFilter(Replies.MAX_LEN))
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    saved.text = if (s?.toString()?.trim() == r.custom) "" else "Not saved yet"
-                }
-            })
+        fun unsaved(edits: List<android.widget.EditText>) =
+            edits.withIndex().any { (i, e) -> Replies.clean(e.text.toString()) != r.text(i) }
+        val edits = mutableListOf<android.widget.EditText>()
+        repeat(4) { i ->
+            edits += android.widget.EditText(this).apply {
+                hint = "${i + 1}. " + (Replies.DEFAULTS[i].ifEmpty { "Your own text (optional)" })
+                setText(r.text(i)); setSingleLine()
+                textSize = 17f; typeface = Ui.REGULAR; setTextColor(Ui.TEXT); setHintTextColor(Ui.MUTED)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(Replies.MAX_LEN))
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        saved.text = if (unsaved(edits)) "Not saved yet" else ""
+                    }
+                })
+            }.also { col.addView(it) }
         }
-        col.addView(edit)
-        col.addView(Ui.button(this, "Save text 4").apply {
+        col.addView(Ui.button(this, "Save texts").apply {
             setOnClickListener {
-                r.custom = edit.text.toString()
-                edit.setText(r.custom)
-                saved.text = if (r.custom.isEmpty()) "Saved: no text 4, the Karoo shows three" else "Saved \u2713 The Karoo gets it within a minute"
-                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(edit.windowToken, 0)
+                edits.forEachIndexed { i, e -> r.setText(i, e.text.toString()); e.setText(r.text(i)) }
+                val n = r.texts().size
+                saved.text = if (n == 0) "Saved: no texts, the Karoo offers no replies"
+                    else "Saved \u2713 $n text${if (n > 1) "s" else ""}. The Karoo gets them within a minute"
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
             }
         })
         col.addView(saved)
