@@ -105,8 +105,9 @@ class BridgeService : Service() {
     // The answer the next read of PAIR gets, per Karoo
     private val replies = ConcurrentHashMap<String, ByteArray>()
     private class Pending(val commit: ByteArray, val keys: KeyPair) {
-        var paired: PairCrypto.Paired? = null
-        var answer = 0   // 0 waiting for the user, 1 paired, 2 refused
+        // written on the Bluetooth thread and the main one
+        @Volatile var paired: PairCrypto.Paired? = null
+        @Volatile var answer = 0   // 0 waiting for the user, 1 paired, 2 refused
     }
     private val pending = ConcurrentHashMap<String, Pending>()
     @Volatile private var pairingUntil = 0L
@@ -137,7 +138,7 @@ class BridgeService : Service() {
     }
 
     fun statusLine() = "advertising, ${subscribers.size} Karoo connected, ${sessions.size} paired"
-    private var sent = 0
+    @Volatile private var sent = 0
     private val main = Handler(Looper.getMainLooper())
 
     // Every 15 min a line with the battery: the log shows the cost even when no message comes
@@ -155,7 +156,8 @@ class BridgeService : Service() {
                 BluetoothAdapter.STATE_OFF -> {
                     FileLog.i("Bluetooth off")
                     runCatching { server?.close() }; server = null
-                    subscribers.clear(); mtu.clear()
+                    // The links are gone with it: nothing of theirs is valid when it comes back (Gemini 12.A.9)
+                    subscribers.clear(); mtu.clear(); sessions.clear(); checks.clear(); replies.clear(); pending.clear()
                     status = "Bluetooth off"
                 }
                 BluetoothAdapter.STATE_ON -> { FileLog.i("Bluetooth on"); openServer(); advertise() }
@@ -180,7 +182,8 @@ class BridgeService : Service() {
         manager = getSystemService(BluetoothManager::class.java)
         openServer()
         advertise()
-        registerReceiver(btState, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        // A system broadcast: not exported (Android 14 asks for the flag; Gemini 12.A.3)
+        registerReceiver(btState, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
         instance = this
         main.postDelayed(heartbeat, 15 * 60_000L)
     }
@@ -273,6 +276,8 @@ class BridgeService : Service() {
                                                   preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?) {
             val a = device.address
             var ok = characteristic.uuid == PAIR && value != null && value.isNotEmpty()
+            // The next read answers this write or nothing: never the answer to an earlier one (Gemini 12.A.7)
+            if (characteristic.uuid == PAIR) replies.remove(a)
             if (ok) {
                 val body = value!!.copyOfRange(1, value.size)
                 when (value[0].toInt()) {
@@ -285,11 +290,15 @@ class BridgeService : Service() {
                     3 -> {
                         val p = pending[a]
                         if (p != null && PairCrypto.commit(body).contentEquals(p.commit)) {
-                            val r = PairCrypto.derive(p.keys, body, p.keys.public.encoded)
-                            p.paired = r
-                            replies[a] = byteArrayOf(4, 0)
-                            main.post { onPairCode?.invoke(a, r.code) }
-                            FileLog.i("pairing: code shown")
+                            // Bytes that match the commitment but are no P-256 key: refused, not a crash (Gemini 12.A.2)
+                            val r = runCatching { PairCrypto.derive(p.keys, body, p.keys.public.encoded) }.getOrNull()
+                            if (r == null) { replies[a] = byteArrayOf(4, 2); FileLog.w("pairing: not a valid key ($a)") }
+                            else {
+                                p.paired = r
+                                replies[a] = byteArrayOf(4, 0)
+                                main.post { onPairCode?.invoke(a, r.code) }
+                                FileLog.i("pairing: code shown")
+                            }
                         } else { replies[a] = byteArrayOf(4, 2); FileLog.w("pairing: key does not match its commitment ($a)") }
                     }
                     5 -> {
@@ -366,18 +375,39 @@ class BridgeService : Service() {
         for (d in subscribers.values) {
             val key = sessions[d.address]
             if (key == null) { FileLog.i("${d.address} not paired: '${json.optString("app")}' not sent"); continue }
-            // One notification carries at most MTU-3 bytes, the seal included: shorten the text to fit
+            // One notification carries at most MTU-3 bytes, the seal included: shorten the text to fit, then the title
             val room = (mtu[d.address] ?: 23) - 3 - PairCrypto.OVERHEAD
-            var j = json
-            var bytes = j.toString().toByteArray()
-            while (bytes.size > room && j.optString("text").isNotEmpty()) {
-                val t = j.optString("text"); j = JSONObject(j.toString()).put("text", t.take(maxOf(0, t.length - (bytes.size - room) - 1)))
-                bytes = j.toString().toByteArray()
-            }
-            bytes = PairCrypto.seal(key, bytes)
-            val r = srv.notifyCharacteristicChanged(d, ch, false, bytes)
+            val j = Fit.fit(json, room)
+            if (j == null) { FileLog.w("${d.address}: no room (MTU ${mtu[d.address]}): '${json.optString("app")}' not sent"); continue }
+            val bytes = PairCrypto.seal(key, j.toString().toByteArray())
+            // The 4-argument form only exists from Android 13; the phone may run 12 (minSdk 31)
+            val r = if (android.os.Build.VERSION.SDK_INT >= 33) srv.notifyCharacteristicChanged(d, ch, false, bytes)
+                else @Suppress("DEPRECATION") run { ch.value = bytes; if (srv.notifyCharacteristicChanged(d, ch, false)) 0 else -1 }
             sent++
             FileLog.i("sent #$sent to ${d.address} (${bytes.size} B, result $r): ${j.optString("app")}")
         }
+    }
+}
+
+/** A message shortened to fit one notification: its text, then its title (Gemini 12.A.4); apart, for the tests. */
+internal object Fit {
+    /** [json] in at most [room] bytes; null when it does not fit even with no text and no title (MTU not asked yet). */
+    fun fit(json: JSONObject, room: Int): JSONObject? {
+        var j = json
+        for (field in listOf("text", "title")) {
+            var bytes = j.toString().toByteArray().size
+            while (bytes > room && j.optString(field).isNotEmpty()) {
+                val t = j.optString(field)
+                j = JSONObject(j.toString()).put(field, cut(t, maxOf(0, t.length - (bytes - room) - 1)))
+                bytes = j.toString().toByteArray().size
+            }
+        }
+        return j.takeIf { it.toString().toByteArray().size <= room }
+    }
+
+    /** The first [n] chars of [s], not ending in half an emoji (a high surrogate without its pair). */
+    fun cut(s: String, n: Int): String {
+        val t = s.take(n)
+        return if (t.isNotEmpty() && Character.isHighSurrogate(t.last())) t.dropLast(1) else t
     }
 }

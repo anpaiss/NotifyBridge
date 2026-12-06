@@ -28,7 +28,11 @@ class Listener : NotificationListenerService() {
 
     override fun onCreate() { super.onCreate(); instance = this }
 
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    override fun onDestroy() {
+        if (debugReplyOn) { runCatching { unregisterReceiver(debugReply) }; debugReplyOn = false }
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
 
     override fun onListenerConnected() {
         FileLog.init(this)
@@ -45,7 +49,7 @@ class Listener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        if (debugReplyOn) { unregisterReceiver(debugReply); debugReplyOn = false }
+        if (debugReplyOn) { runCatching { unregisterReceiver(debugReply) }; debugReplyOn = false }
     }
 
     private var debugReplyOn = false
@@ -138,8 +142,13 @@ class Listener : NotificationListenerService() {
         val blocked = if (call) !filter.calls else !filter.allowed(sbn.packageName) ||
             (chatApp && chat == null) || (chat != null && !filter.chatOn(chat))
         // The other apps' chat ids (an SMS: a phone number) stay out of the log
-        if (blocked) { FileLog.i("blocked: ${(if (chatApp) chat else null) ?: sbn.packageName}" +
-            "${if (chatApp && chat == null) " (no chat: $title)" else ""}${if (!chatApp && chat != null && !filter.chatOn(chat)) " (chat kept off)" else ""}"); return }
+        // Only the app in the log: a WhatsApp chat id holds the contact's phone number, the title their name (Gemini 12.A.1)
+        if (blocked) { FileLog.i("blocked: ${sbn.packageName}" + when {
+            call -> " (calls off)"
+            !filter.allowed(sbn.packageName) -> ""
+            chatApp && chat == null -> " (no chat id)"
+            else -> " (chat off)"
+        }); return }
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }
             .getOrDefault(sbn.packageName)
         // A number for a quick reply (replies on and a reply button) and for silencing the chat (a chat of CHAT_APPS)

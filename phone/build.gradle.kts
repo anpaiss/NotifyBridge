@@ -57,4 +57,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     testImplementation(libs.junit)
+    // The real org.json in the unit tests (Android's is a stub there): the message shortened to the MTU
+    testImplementation("org.json:json:20240303")
 }

@@ -112,7 +112,8 @@ class MainActivity : Activity() {
             addView(Ui.button(this@MainActivity, "Test popup (shows in 3 s)").apply {
                 setOnClickListener {
                     if (!Settings.canDrawOverlays(this@MainActivity)) return@setOnClickListener
-                    val popup = MessagePopup(applicationContext)
+                    // One for the screen, closed with it: a new one at each tap left two receivers behind (Gemini 12.A.6)
+                    val popup = testPopup ?: MessagePopup(applicationContext).also { testPopup = it }
                     postDelayed({
                         popup.show("Sample sender: This is a test message, long enough to fill more than one line of the popup",
                             "WhatsApp (test)", R.color.alert_whatsapp)
@@ -141,6 +142,13 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(INREACH_CHECK, on).apply() }
             })
         }) })
+    }
+
+    private var testPopup: MessagePopup? = null
+
+    override fun onDestroy() {
+        testPopup?.close(); testPopup = null
+        super.onDestroy()
     }
 
     override fun onPause() {

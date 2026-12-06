@@ -70,7 +70,8 @@ class MainActivity : AppCompatActivity() {
         bridge.addView(button("Forget paired Karoos") {
             confirmDanger("The keys of every paired Karoo are deleted from this phone. No message reaches a Karoo " +
                 "until you pair it again, on the phone and on the Karoo.", "FORGET") {
-                BridgeService.instance?.forgetAll(); refresh()
+                // with the bridge stopped too (Gemini 12.A.5)
+                BridgeService.instance?.forgetAll() ?: PairStore(this).clear(); refresh()
             }
         })
         quickReplies(col)

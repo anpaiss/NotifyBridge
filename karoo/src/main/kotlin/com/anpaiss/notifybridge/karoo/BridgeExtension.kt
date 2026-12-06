@@ -77,11 +77,20 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     private lateinit var manager: BluetoothManager
     private lateinit var popup: MessagePopup
     private val main = Handler(Looper.getMainLooper())
-    private var gatt: BluetoothGatt? = null
+    // Read on the Bluetooth threads too (Gemini 12.A.7)
+    @Volatile private var gatt: BluetoothGatt? = null
     private var scanning = false
     private var scanFast = false
     private var lostAt = 0L
-    private var count = 0
+    @Volatile private var count = 0
+    @Volatile private var destroyed = false
+    private var subscribed = false   // the ride state consumer, once (karoo-ext registers it again by itself after a reconnect)
+    /** The nonces of the last messages: one recorded on the air and sent again within its 5 minutes is not shown twice. */
+    private val seenNonces = object : LinkedHashMap<String, Unit>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Unit>) = size > 100
+    }
+    /** A write of PAIR failed: the read queued after it would get the answer to an earlier one (Gemini 12.A.7). */
+    @Volatile private var pairWriteFailed = false
     private var checkPending = false
     @Volatile private var riding = false
     // The inReach as the phone last told it: its address (kept across restarts) and whether it is connected there
@@ -90,11 +99,11 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     private var inReachAt = 0L
     private val prefs by lazy { getSharedPreferences("bridge", Context.MODE_PRIVATE) }
     // The key of the pairing, once the phone said it knows it (hello); null: nothing is shown
-    private var session: ByteArray? = null
+    @Volatile private var session: ByteArray? = null
     private class Pairing(val keys: KeyPair) { var result: PairCrypto.Paired? = null; var confirmed = false }
     private var pairing: Pairing? = null
     // The quick reply texts as the phone last said them (its check, every minute); empty: replies off there
-    private var replyTexts: List<String> = emptyList()
+    @Volatile private var replyTexts: List<String> = emptyList()
 
     private fun storedKey(): ByteArray? = prefs.getString("pair_key", null)?.let { Base64.decode(it, Base64.NO_WRAP) }
     private fun storedId(): ByteArray? = prefs.getString("pair_id", null)?.let { Base64.decode(it, Base64.NO_WRAP) }
@@ -123,6 +132,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     }
 
     private fun read(uuid: UUID) = enqueue { g ->
+        if (uuid == PAIR && pairWriteFailed) { pairWriteFailed = false; FileLog.w("read of PAIR skipped: its write failed"); return@enqueue false }
         val ch = g.getService(SERVICE)?.getCharacteristic(uuid) ?: return@enqueue false
         g.readCharacteristic(ch)
     }
@@ -242,6 +252,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
                 popup.result(code == 0, when (code) {
                     0 -> "Silenced: $muteTo, until the end of the ride"
                     1 -> "Not silenced: the phone no longer knows this message"
+                    2 -> "Not silenced: silencing is off on the phone"
                     else -> "Not silenced: the phone could not do it"
                 }, "Silence") }
             12 -> { FileLog.i("ride end: answer ${v.getOrNull(1)?.toInt()}")
@@ -261,7 +272,8 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         FileLog.init(this)
         FileLog.i("extension started")
         karoo.connect { ok ->
-            if (ok) karoo.addConsumer(RideState.Params, { _ -> }, {}) { s: RideState ->
+            // karoo-ext calls this again after a reconnect and keeps the consumer itself: once (Gemini 12.A.7)
+            if (ok && synchronized(this) { !subscribed.also { subscribed = true } }) karoo.addConsumer(RideState.Params, { _ -> }, {}) { s: RideState ->
                 val now = s !is RideState.Idle
                 if (now != riding) FileLog.i(if (now) "ride started" else "ride ended")
                 if (now && !riding) main.postDelayed(inReachCheck, INREACH_DELAY_MS)
@@ -301,16 +313,14 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
 
     override fun onDestroy() {
         instance = null
-        main.removeCallbacks(heartbeat)
-        main.removeCallbacks(check)
-        main.removeCallbacks(inReachCheck)
-        main.removeCallbacks(siren)
-        main.removeCallbacks(replyTimeout)
+        destroyed = true
+        // Every runnable of ours: the timeouts, the slow-down, and a scan posted for later that would start an orphan one
+        main.removeCallbacksAndMessages(null)
         stopInReachScan()
         FileLog.i("extension stopped")
         stopScan()
         runCatching { gatt?.close() }
-        popup.remove()
+        popup.close()
         karoo.disconnect()
         super.onDestroy()
     }
@@ -318,7 +328,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     // The first 2 min without the phone a full scan, to get it back at once; then the low power one,
     // less than half the radio time: a phone left at home or out of range costs little, and is found in seconds
     private fun startScan() {
-        if (scanning || gatt != null) return
+        if (destroyed || scanning || gatt != null) return
         val s = manager.adapter?.bluetoothLeScanner ?: run { FileLog.w("no scanner"); main.postDelayed({ startScan() }, 30_000); return }
         if (lostAt == 0L) lostAt = System.currentTimeMillis()
         scanFast = System.currentTimeMillis() - lostAt < 2 * 60_000L
@@ -429,23 +439,28 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
+        // Each callback of a BluetoothGatt that retry() closed is dropped: a late "disconnected" of the old one
+        // brought down the new link (Gemini 12.A.7)
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             main.post {
+                if (g !== gatt) { FileLog.i("old link: state $newState ignored"); return@post }
                 if (newState == BluetoothProfile.STATE_CONNECTED) { FileLog.i("connected"); g.requestMtu(247) }
                 else retry("state $newState, status $status")
             }
         }
 
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { FileLog.i("mtu $mtu"); g.discoverServices() }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { if (g !== gatt) return; FileLog.i("mtu $mtu"); g.discoverServices() }
 
         // The phone's GATT server was reopened (Start bridge again): the characteristics we hold are stale and
         // the notifications on the new ones are dropped by Android without a word. Discover, subscribe, hello again
         override fun onServiceChanged(g: BluetoothGatt) {
+            if (g !== gatt) return
             FileLog.i("phone's services changed: subscribing again")
             main.post { ops.clear(); opBusy = false; g.discoverServices() }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
             val ch = g.getService(SERVICE)?.getCharacteristic(MESSAGE)
             if (ch == null) { main.post { retry("service missing") }; return }
             g.setCharacteristicNotification(ch, true)
@@ -465,10 +480,12 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             main.post { lostAt = 0L; main.removeCallbacks(check); checkPending = false; main.postDelayed(check, 60_000) }
         }
 
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = opDone()
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { if (g === gatt) opDone() }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) {
+            if (g !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) FileLog.w("write of ${ch.uuid} failed, status $status")
+            if (ch.uuid == PAIR) pairWriteFailed = status != BluetoothGatt.GATT_SUCCESS
             opDone()
         }
 
@@ -480,6 +497,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         override fun onCharacteristicRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray, status: Int) = onRead(g, ch, value, status)
 
         private fun onRead(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray?, status: Int) {
+            if (g !== gatt) return
             opDone()
             if (ch.uuid == PAIR) { val v = value ?: return; main.post { onPairReply(v) }; return }
             onCheck(g, value, status)
@@ -516,9 +534,9 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         // Android 12 calls this form; the (g, ch, value) one only exists from Android 13
         @Deprecated("Android 12 callback")
         @Suppress("DEPRECATION")
-        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) { ch.value?.let { onMessage(it) } }
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) { if (g === gatt) ch.value?.let { onMessage(it) } }
 
-        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) = onMessage(value)
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) { if (g === gatt) onMessage(value) }
 
         private fun onMessage(value: ByteArray) {
             val key = session ?: run { FileLog.i("message while not paired: dropped"); return }
@@ -526,6 +544,9 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             val j = runCatching { JSONObject(plain.decodeToString()) }.getOrNull() ?: return
             val age = System.currentTimeMillis() - j.optLong("t", 0L)
             if (age !in -MAX_AGE_MS..MAX_AGE_MS) { FileLog.w("message ${age / 1000} s old: dropped"); return }
+            // Within its 5 minutes, the same sealed packet again (its nonce): recorded and sent again (Gemini 12.B.3)
+            val nonce = Base64.encodeToString(value.copyOf(minOf(value.size, 12)), Base64.NO_WRAP)
+            if (synchronized(seenNonces) { seenNonces.put(nonce, Unit) != null }) { FileLog.w("message seen already: dropped"); return }
             count++
             val app = j.optString("app"); val title = j.optString("title"); val text = j.optString("text")
             FileLog.i("message #$count from $app (${value.size} B)")
@@ -553,8 +574,9 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
                     to = to, texts = texts, send = { r -> sendReply(id, r) },
                     mute = if (canMute) { { sendMute(id, to) } } else null,
                 ) else null
-                popup.show(message, app, appColor(app), reply)
-                karoo.dispatch(PlayBeepPattern(if (j.optBoolean("call")) CALL_BEEP else MESSAGE_BEEP))
+                // The sound with the popup: not while it waits for its turn behind another, nor if it never shows (Gemini 12.B.1)
+                val beep = if (j.optBoolean("call")) CALL_BEEP else MESSAGE_BEEP
+                popup.show(message, app, appColor(app), reply) { karoo.dispatch(PlayBeepPattern(beep)) }
             }
             else if (riding) karoo.dispatch(InRideAlert(
                 id = "notifybridge-$count",

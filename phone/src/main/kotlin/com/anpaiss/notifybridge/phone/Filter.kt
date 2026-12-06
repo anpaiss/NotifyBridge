@@ -21,6 +21,9 @@ class Filter(ctx: Context) {
          *  Slack: the id of the DM (D…) or channel (C…), a channel's name as conversation title. */
         val CHAT_APPS = setOf("com.whatsapp", "com.Slack")
         const val MUTE_MAX_MS = 12 * 3600_000L
+        // The listener, the Bluetooth thread and the app change the same sets (read, change, write): one at a time,
+        // for every Filter on these preferences (Gemini 12.A.8)
+        private val LOCK = Any()
     }
 
     private val prefs = ctx.getSharedPreferences("filter", Context.MODE_PRIVATE)
@@ -42,14 +45,14 @@ class Filter(ctx: Context) {
 
     fun allowed(pkg: String) = pkg in prefs.getStringSet("allowed", emptySet())!!
 
-    fun setAllowed(pkg: String, on: Boolean) {
+    fun setAllowed(pkg: String, on: Boolean) = synchronized(LOCK) {
         val s = prefs.getStringSet("allowed", emptySet())!!.toMutableSet()
         if (on) s.add(pkg) else s.remove(pkg)
         prefs.edit().putStringSet("allowed", s).apply()
     }
 
     /** Records an app the first time it posts, so it appears in the list. */
-    fun saw(pkg: String) {
+    fun saw(pkg: String) = synchronized(LOCK) {
         val s = seen
         if (pkg !in s) prefs.edit().putStringSet("seen", s + pkg).apply()
     }
@@ -63,7 +66,7 @@ class Filter(ctx: Context) {
 
     fun chatAllowed(key: String) = key in prefs.getStringSet("chats_allowed", emptySet())!!
 
-    fun setChatAllowed(key: String, on: Boolean) {
+    fun setChatAllowed(key: String, on: Boolean) = synchronized(LOCK) {
         val s = prefs.getStringSet("chats_allowed", emptySet())!!.toMutableSet()
         if (on) s.add(key) else s.remove(key)
         prefs.edit().putStringSet("chats_allowed", s).apply()
@@ -81,7 +84,13 @@ class Filter(ctx: Context) {
     /** Whether a chat passes: its switch in CHAT_APPS, otherwise not kept off. */
     fun chatOn(key: String) = if (key.substringBefore('|') in CHAT_APPS) chatAllowed(key) else key !in set("chats_off")
 
-    fun setChatOn(key: String, on: Boolean) {
+    fun setChatOn(key: String, on: Boolean) = synchronized(LOCK) {
+        // Back on by hand during the ride: no longer silenced for it, nor asked about at its end (Gemini 12.A.8)
+        if (on && key in set("muted_ride")) prefs.edit().putStringSet("muted_ride", set("muted_ride") - key).apply()
+        setSwitch(key, on)
+    }
+
+    private fun setSwitch(key: String, on: Boolean) {
         if (key.substringBefore('|') in CHAT_APPS) { setChatAllowed(key, on); return }
         prefs.edit().putStringSet("chats_off", if (on) set("chats_off") - key else set("chats_off") + key).apply()
     }
@@ -91,9 +100,9 @@ class Filter(ctx: Context) {
         .filter { it.startsWith("$pkg|") }
         .map { Chat(it, prefs.getString("name:$it", it)!!, prefs.getBoolean("group:$it", false)) }
 
-    fun muteForRide(chat: Chat) {
+    fun muteForRide(chat: Chat) = synchronized(LOCK) {
         val key = chat.key
-        setChatOn(key, false)
+        setSwitch(key, false)
         val e = prefs.edit().putStringSet("muted_ride", set("muted_ride") + key)
             .putString("name:$key", chat.name).putBoolean("group:$key", chat.group)
         if (prefs.getLong("muted_since", 0L) == 0L) e.putLong("muted_since", System.currentTimeMillis())
@@ -101,11 +110,12 @@ class Filter(ctx: Context) {
     }
 
     /** The ride is over: the silenced chats back on, and remembered for the question in the app. False: none. */
-    fun endRideMutes(): Boolean {
+    fun endRideMutes(): Boolean = synchronized(LOCK) {
         val m = set("muted_ride")
         if (m.isEmpty()) return false
-        m.forEach { setChatOn(it, true) }
-        prefs.edit().putStringSet("muted_last", m).putStringSet("muted_ride", emptySet()).putLong("muted_since", 0L).apply()
+        m.forEach { setSwitch(it, true) }
+        // Added to the questions not answered yet: a chat silenced on the ride before is still asked about (Gemini 12.A.8)
+        prefs.edit().putStringSet("muted_last", set("muted_last") + m).putStringSet("muted_ride", emptySet()).putLong("muted_since", 0L).apply()
         return true
     }
 
@@ -116,13 +126,13 @@ class Filter(ctx: Context) {
     }
 
     /** The answer to "keep it off?": off for good, or left on; either way the question goes. */
-    fun answerMute(key: String, keepOff: Boolean) {
-        if (keepOff) setChatOn(key, false)
+    fun answerMute(key: String, keepOff: Boolean) = synchronized(LOCK) {
+        if (keepOff) setSwitch(key, false)
         prefs.edit().putStringSet("muted_last", set("muted_last") - key).apply()
     }
 
     /** Records a chat the first time it writes, and keeps its name up to date. */
-    fun sawChat(key: String, name: String, group: Boolean) {
+    fun sawChat(key: String, name: String, group: Boolean) = synchronized(LOCK) {
         val s = prefs.getStringSet("chats_seen", emptySet())!!
         if (key in s && prefs.getString("name:$key", null) == name) return
         prefs.edit().putStringSet("chats_seen", s + key).putString("name:$key", name).putBoolean("group:$key", group).apply()

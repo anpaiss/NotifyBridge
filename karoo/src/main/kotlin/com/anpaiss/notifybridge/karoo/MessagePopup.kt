@@ -70,7 +70,7 @@ class MessagePopup(private val context: Context) {
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
 
     /** Callable from any thread. */
-    fun show(message: String, app: String, color: Int, reply: Reply? = null) {
+    fun show(message: String, app: String, color: Int, reply: Reply? = null, onShown: () -> Unit = {}) {
         val dismissMs = if (reply != null) REPLY_DISMISS_MS else AUTO_DISMISS_MS
         messageTurn.request(PopupTurn.PRIORITY_MESSAGE, dismissMs, maxWaitMs = MESSAGE_MAX_WAIT_MS) {
         removeView()
@@ -117,6 +117,7 @@ class MessagePopup(private val context: Context) {
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
             main.postDelayed({ if (current === root) remove() }, dismissMs)
+            onShown()
         }.onFailure { messageTurn.done() }
         }
     }
@@ -352,6 +353,14 @@ class MessagePopup(private val context: Context) {
     fun remove() {
         removeView()
         messageTurn.done()
+    }
+
+    /** The service or the app is gone: both popups off the screen, the turns given back, their receivers off (Gemini 12.A.6). */
+    fun close() = main.post {
+        removeView()
+        alarm?.let { runCatching { wm.removeView(it) } }; alarm = null
+        main.removeCallbacksAndMessages(null)
+        messageTurn.close(); alarmTurn.close()
     }
 
     private fun removeView() {
