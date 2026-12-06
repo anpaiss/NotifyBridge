@@ -121,6 +121,13 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 
 ## Changelog
 
+- **Next version** (not released yet)
+  - Quick replies: all four can now be written in your own words and your own language, any alphabet, up to 30 characters each.
+  - Phones with Android 12: the bridge no longer stops at the first message.
+  - A long message is shortened to fit, text first and then title, and an emoji is never cut in half.
+  - Privacy: the phone's log of a blocked message names only the app, no longer the contact's name or WhatsApp number.
+  - Karoo: when the phone reconnects, the old link going down no longer drops the new one; the same message is never shown twice; the sound plays when the popup appears, not before.
+  - Silences: a chat you switch back on during the ride stays on, and the end-of-ride question covers chats silenced on earlier rides too.
 - **1.2.0** (29/11/2026)
   - Silence a chat from the Karoo until the end of the ride: Silence in the quick reply panel, hold the red bar. The phone switches the chat off, back on when the ride ends, then asks in the app whether to keep it off. On by default, with a switch in the phone app to turn it off. Tried on 29/11/2026 with WhatsApp and SMS during test rides, not yet on a real ride.
   - Phone: WhatsApp group names in the list without the unread count ("Family (2 messages)") and in alphabetical order.
