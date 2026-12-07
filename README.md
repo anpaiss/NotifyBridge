@@ -121,7 +121,7 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 
 ## Changelog
 
-- **Next version** (not released yet)
+- **1.3.0**
   - Quick replies: all four can now be written in your own words and your own language, any alphabet, up to 30 characters each.
   - Phones with Android 12: the bridge no longer stops at the first message.
   - A long message is shortened to fit, text first and then title, and an emoji is never cut in half.
