@@ -48,7 +48,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 ## Why it exists
 
-The Karoo already shows the phone's notifications through the Hammerhead companion app, but all of them, with no filter. My work groups kept buzzing on my rides, to be closed one by one in the woods. NotifyBridge lets through only the people I want to hear from while I ride.
+My work groups kept buzzing on my rides, to be closed one by one in the woods. NotifyBridge is built around one idea: let through only the people I want to hear from while I ride, in type I can read at speed, with a reply I can send without stopping.
 
 ## Install
 
@@ -81,7 +81,7 @@ Once installed it appears in the Karoo **Extensions** library, and the Karoo che
 
 Until they are paired, no message reaches the Karoo. Pairing again (a new phone, a reinstalled app) asks first and replaces the key only when the new pairing succeeds. **Forget paired Karoos** on the phone deletes the keys, after a red warning.
 
-To avoid every message twice, switch off the phone notifications of the Hammerhead companion app.
+If another app on the phone also sends its notifications to the Karoo, the same message can show twice: keep one of the two for messages.
 
 ## How it works
 
@@ -155,5 +155,7 @@ NotifyBridge is free and open source, and will stay that way. If it helped, you 
 MIT, see [LICENSE](LICENSE).
 
 Built with [karoo-ext](https://github.com/hammerheadnav/karoo-ext) by Hammerhead, licensed under the Apache License 2.0.
+
+NotifyBridge is an independent project, not affiliated with or endorsed by SRAM or Hammerhead. Hammerhead and Karoo are trademarks of SRAM, LLC.
 
 If you build on this code, or on its ideas, a mention is much appreciated: a link to this repository is enough.

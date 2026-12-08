@@ -79,7 +79,7 @@ val generateManifest by tasks.registering {
               "latestVersion": ${q(version)},
               "latestVersionCode": $code,
               "developer": "Andrea Paissan",
-              "description": ${q("Phone messages and calls in large type at the bottom of the ride screen, with a sound of their own. Answer a message with a quick reply, or silence a chat until the end of the ride, straight from the Karoo. You choose app by app, and on WhatsApp person by person, what gets through. Needs the NotifyBridge phone app.")},
+              "description": ${q("Only the messages you choose, in large type at the bottom of the ride screen: app by app and, in messaging apps, person by person and group by group. Your own quick replies from the Karoo, a chat silenced until the end of the ride, and a priority alarm for a satellite messenger left behind. Needs the NotifyBridge phone app.")},
               "releaseNotes": ${q(notes)},
               "screenshotUrls": [
                 ${q("https://raw.githubusercontent.com/anpaiss/NotifyBridge/master/docs/text-sizes.png")},
