@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Bluetooth rune of ic_bridge without its square: the launcher draws the orange background and the shape -->
+<!-- The speech bubble of ic_bridge without its square: the launcher draws the orange background and the shape -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M38,40 L70,66 L54,80 L54,28 L70,42 L38,68"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M38,34 h32 a8,8 0 0 1 8,8 v18 a8,8 0 0 1 -8,8 h-20 l-12,10 v-10 a8,8 0 0 1 -8,-8 v-18 a8,8 0 0 1 8,-8 z M38,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z M50,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z M62,51 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" />
 </vector>
