@@ -29,7 +29,9 @@ import com.anpaiss.notifybridge.karoo.popupturn.PopupTurn
  *
  * One popup at a time with the other extensions ([PopupTurn]): a message waits
  * while another popup is on screen, 30 s at most, then it is left to the
- * notification log; the alarm waits as long as needed.
+ * notification log; the alarm waits as long as needed. A message on screen makes
+ * way for an urgent popup (MTA, ice, alarm: it closes at once, the message stays
+ * in the notification log and the Messages field); the alarm never does.
  */
 class MessagePopup(private val context: Context) {
 
@@ -67,7 +69,8 @@ class MessagePopup(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val wm = context.getSystemService(WindowManager::class.java)
     private var current: View? = null
-    private val messageTurn = PopupTurn(context, "notifybridge.message") { FileLog.i(it) }
+    // An ice warning must not wait behind a stream of messages (ride of 8/12/2026): the message closes for it
+    private val messageTurn = PopupTurn(context, "notifybridge.message", onYield = { remove() }) { FileLog.i(it) }
     private val alarmTurn = PopupTurn(context, "notifybridge.alarm") { FileLog.i(it) }
 
     fun canShow(): Boolean = Settings.canDrawOverlays(context)

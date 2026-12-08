@@ -1,4 +1,4 @@
-// Copy of KarooSwitches 0.4.0 (popupturn), same broadcast contract: keep the two in
+// Copy of KarooSwitches 0.5.0 (popupturn), same broadcast contract: keep the two in
 // step. NotifyBridge does not take the library because its manifest brings the
 // signature permission com.anpaiss.karooswitches.CONTROL, and a NotifyBridge signed
 // with another key than the extensions already installed would not install
@@ -28,13 +28,18 @@ import android.os.SystemClock
  *
  * Usage: [request] instead of showing, [done] when the popup is removed (by tap,
  * timeout, hide or a failed addView). Callable from any thread; [request]'s show
- * runs on the main thread.
+ * runs on the main thread. A popup that makes way for a more urgent one (a phone
+ * message, see [PopupTurnLogic]) passes onYield: close the popup, on the main thread.
  */
 class PopupTurn(
     context: Context,
     private val name: String,
+    onYield: () -> Unit,
     private val log: (String) -> Unit,
 ) {
+    /** A popup that never makes way: the same as before onYield. */
+    constructor(context: Context, name: String, log: (String) -> Unit) : this(context, name, {}, log)
+
     companion object {
         const val ACTION = "com.anpaiss.popupturn.STATE"
         const val EXTRA_NAME = "name"
@@ -55,7 +60,7 @@ class PopupTurn(
     private val main = Handler(Looper.getMainLooper())
     private val tick: Runnable = Runnable { logic.tick() }
 
-    private val logic: PopupTurnLogic = PopupTurnLogic(name, SystemClock::elapsedRealtime, object : PopupTurnLogic.Port {
+    private val logic: PopupTurnLogic = PopupTurnLogic(name, SystemClock::elapsedRealtime, onYield = onYield, port = object : PopupTurnLogic.Port {
         override fun announce(state: String, priority: Int, expiresAt: Long) {
             runCatching {
                 app.sendBroadcast(Intent(ACTION)
@@ -88,8 +93,8 @@ class PopupTurn(
 
     /** See [PopupTurnLogic.request]. */
     fun request(priority: Int, holdMs: Long, maxWaitMs: Long = PopupTurnLogic.NO_LIMIT,
-                stillWanted: () -> Boolean = { true }, show: () -> Unit) {
-        main.post { logic.request(priority, holdMs, maxWaitMs, stillWanted, show) }
+                stillWanted: () -> Boolean = { true }, outcome: (PopupTurnLogic.Outcome) -> Unit = {}, show: () -> Unit) {
+        main.post { logic.request(priority, holdMs, maxWaitMs, stillWanted, outcome, show) }
     }
 
     fun done() { main.post { logic.done() } }

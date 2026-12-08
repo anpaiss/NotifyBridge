@@ -18,6 +18,7 @@ class PopupTurnLogicTest {
             val end = now + ms
             while (now < end) {
                 now = minOf(end, now + 50)
+                apps.forEach { a -> if (a.closing) { a.closing = false; a.logic.done() } }   // a popup closed on yield
                 apps.forEach { a -> if (a.wakeAt in 0..now) { a.wakeAt = -1; a.logic.tick() } }
             }
         }
@@ -27,7 +28,13 @@ class PopupTurnLogicTest {
         var wakeAt = -1L
         var shownAt = -1L
         val announced = mutableListOf<String>()
-        val logic: PopupTurnLogic = PopupTurnLogic(name, { bus.now }, object : PopupTurnLogic.Port {
+        /** Its popup closes when asked to make way (as NotifyBridge's message popup), on the next step. */
+        var closesOnYield = false
+        var closing = false
+        var yields = 0
+        val outcomes = mutableListOf<PopupTurnLogic.Outcome>()
+        val logic: PopupTurnLogic = PopupTurnLogic(name, { bus.now }, onYield = { yields++; if (closesOnYield) closing = true },
+            port = object : PopupTurnLogic.Port {
             override fun announce(state: String, priority: Int, expiresAt: Long) {
                 announced += state
                 bus.apps.filter { it !== this@App }.forEach { it.logic.onRemote(name, state, priority, expiresAt) }
@@ -37,7 +44,7 @@ class PopupTurnLogicTest {
         })
         fun request(priority: Int, holdMs: Long = 45_000L, maxWaitMs: Long = PopupTurnLogic.NO_LIMIT,
                     stillWanted: () -> Boolean = { true }) =
-            logic.request(priority, holdMs, maxWaitMs, stillWanted) { shownAt = bus.now }
+            logic.request(priority, holdMs, maxWaitMs, stillWanted, { outcomes += it }) { shownAt = bus.now }
         val shown get() = shownAt >= 0
     }
 
@@ -58,7 +65,7 @@ class PopupTurnLogicTest {
         val a = bus.app("a"); val b = bus.app("b")
         a.request(10); bus.advance(400)
         assertTrue(a.shown)
-        b.request(50); bus.advance(10_000)
+        b.request(40); bus.advance(10_000)
         assertFalse(b.shown)
         a.logic.done()
         bus.advance(400)
@@ -171,5 +178,91 @@ class PopupTurnLogicTest {
         a.logic.onRemote("a", PopupTurnLogic.SHOWN, 99, bus.now + 60_000)
         a.request(10); bus.advance(400)
         assertTrue(a.shown)
+    }
+
+    @Test fun urgentRequestPreemptsAMessageOnScreen() {
+        val bus = Bus()
+        val msg = bus.app("notifybridge.message").apply { closesOnYield = true }
+        val ice = bus.app("ridesafe.ice")
+        msg.request(PopupTurn.PRIORITY_MESSAGE, holdMs = 10_000L); bus.advance(400)
+        assertTrue(msg.shown)
+        val t0 = bus.now
+        ice.request(55, holdMs = 15_000L, maxWaitMs = 10_000L)
+        bus.advance(400)
+        assertEquals(1, msg.yields)
+        assertFalse(msg.logic.holding)
+        assertTrue(ice.shown)
+        assertTrue(ice.shownAt - t0 <= PopupTurnLogic.CLAIM_WINDOW_MS + 50)
+        assertEquals(PopupTurnLogic.RESULT_SHOWN, ice.outcomes.single().result)
+        assertEquals("notifybridge.message", ice.outcomes.single().preempted)
+        assertTrue(bus.logs.any { it == "Popup ridesafe.ice asks notifybridge.message to make way" })
+        assertTrue(bus.logs.any { it == "Popup notifybridge.message makes way for ridesafe.ice (55)" })
+        // Further messages wait behind the ice warning instead of renewing over it
+        msg.shownAt = -1
+        msg.request(PopupTurn.PRIORITY_MESSAGE, holdMs = 10_000L, maxWaitMs = 30_000L); bus.advance(5_000)
+        assertFalse(msg.shown)
+    }
+
+    @Test fun preemptingIsOneClaimWhileTheMessageIsStillGoing() {
+        val bus = Bus()
+        val msg = bus.app("notifybridge.message")   // an old client: never closes on yield
+        val mta = bus.app("bettereta.mta")
+        msg.request(PopupTurn.PRIORITY_MESSAGE, holdMs = 10_000L); bus.advance(400)
+        mta.request(PopupTurn.PRIORITY_MTA); bus.advance(5_000)
+        assertFalse(mta.shown)
+        assertEquals(1, mta.announced.count { it == PopupTurnLogic.CLAIM })
+        msg.logic.done(); bus.advance(400)
+        assertTrue(mta.shown)
+    }
+
+    @Test fun lowerPriorityRequestStillWaitsForAMessage() {
+        val bus = Bus()
+        val msg = bus.app("notifybridge.message").apply { closesOnYield = true }
+        val battery = bus.app("boschrange.battery")
+        msg.request(PopupTurn.PRIORITY_MESSAGE, holdMs = 10_000L); bus.advance(400)
+        battery.request(PopupTurn.PRIORITY_BATTERY); bus.advance(5_000)
+        assertEquals(0, msg.yields)
+        assertTrue(msg.logic.holding)
+        assertFalse(battery.shown)
+        assertTrue(battery.announced.isEmpty())   // no claim: it waits quietly
+    }
+
+    @Test fun iceOnScreenNeverYields() {
+        val bus = Bus()
+        val ice = bus.app("ridesafe.ice").apply { closesOnYield = true }
+        val alarm = bus.app("notifybridge.alarm")
+        ice.request(55, holdMs = 15_000L); bus.advance(400)
+        alarm.request(PopupTurn.PRIORITY_INREACH_ALARM); bus.advance(5_000)
+        assertEquals(0, ice.yields)
+        assertTrue(ice.logic.holding)
+        assertFalse(alarm.shown)
+        ice.logic.done(); bus.advance(400)
+        assertTrue(alarm.shown)
+    }
+
+    @Test fun alarmOnScreenNeverYields() {
+        val bus = Bus()
+        val alarm = bus.app("notifybridge.alarm").apply { closesOnYield = true }
+        val ice = bus.app("ridesafe.ice")
+        alarm.request(PopupTurn.PRIORITY_INREACH_ALARM, holdMs = 60_000L); bus.advance(400)
+        ice.request(55, holdMs = 15_000L, maxWaitMs = 10_000L); bus.advance(11_000)
+        assertEquals(0, alarm.yields)
+        assertTrue(alarm.logic.holding)
+        assertFalse(ice.shown)
+        val o = ice.outcomes.single()
+        assertEquals(PopupTurnLogic.RESULT_DROPPED, o.result)
+        assertEquals(null, o.preempted)
+        assertTrue(o.waitedMs >= 10_000L)
+    }
+
+    @Test fun outcomeOfACancelledRequest() {
+        val bus = Bus()
+        val a = bus.app("a"); val b = bus.app("b")
+        a.request(30); bus.advance(400)
+        b.request(20); bus.advance(2_000)
+        b.logic.done()
+        assertEquals(PopupTurnLogic.RESULT_CANCELLED, b.outcomes.single().result)
+        assertEquals(PopupTurnLogic.RESULT_SHOWN, a.outcomes.single().result)
+        assertEquals(PopupTurnLogic.CLAIM_WINDOW_MS, a.outcomes.single().waitedMs)
     }
 }
