@@ -52,6 +52,9 @@ class MessagePopup(private val context: Context) {
         private const val HOLD_MS = 1_000L
         private const val PANEL_MS = 20_000L
         private const val CONFIRM_MS = 15_000L
+
+        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026)
+        private const val RADAR_STRIP = 0.12f
     }
 
     /** A message that can be answered: to whom (as the Karoo shows it), the phone's texts, and how to send text [i]. */
@@ -103,14 +106,14 @@ class MessagePopup(private val context: Context) {
             if (reply != null) onHold(HOLD_MS, onTap = { remove() }) { panel(reply) } else setOnClickListener { remove() }
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            besideRadar(0.03f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Touches outside the popup go on to the ride screen
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.BOTTOM or Gravity.END
             y = dp(16f).toInt()
             horizontalMargin = 0.03f
         }
@@ -138,12 +141,12 @@ class MessagePopup(private val context: Context) {
 
     private fun overlay(root: View, ms: Long) {
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            besideRadar(0.03f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.CENTER; horizontalMargin = 0.03f; verticalMargin = 0.03f }
+        ).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END; horizontalMargin = 0.03f; verticalMargin = 0.03f }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
             main.postDelayed({ if (current === root) remove() }, ms)
@@ -300,13 +303,13 @@ class MessagePopup(private val context: Context) {
         }
         val root = android.widget.ScrollView(context).apply { addView(list) }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            besideRadar(0.03f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
             horizontalMargin = 0.03f
             verticalMargin = 0.03f
         }
@@ -319,7 +322,7 @@ class MessagePopup(private val context: Context) {
     // The alarm is a view of its own: a message arriving meanwhile must not close it
     private var alarm: View? = null
 
-    /** The whole screen red until a tap; then [onClose]. Callable from any thread. */
+    /** The screen red until a tap (all but the radar bar); then [onClose]. Callable from any thread. */
     fun alarm(title: String, detail: String, onClose: () -> Unit) = alarmTurn.request(PopupTurn.PRIORITY_INREACH_ALARM, ALARM_HOLD_MS) {
         alarm?.let { runCatching { wm.removeView(it) } }
         val root = LinearLayout(context).apply {
@@ -341,12 +344,12 @@ class MessagePopup(private val context: Context) {
             }
         }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            besideRadar(0f),
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.OPAQUE,
-        )
+        ).apply { gravity = Gravity.END }
         runCatching { wm.addView(root, params) }.onSuccess { alarm = root }.onFailure { alarmTurn.done() }
     }
 
@@ -369,4 +372,10 @@ class MessagePopup(private val context: Context) {
     }
 
     private fun dp(v: Float) = v * context.resources.displayMetrics.density
+
+    // Popup width right of the radar strip, leaving [margin] (fraction of the screen) on the right
+    private fun besideRadar(margin: Float): Int {
+        val width = context.resources.displayMetrics.widthPixels
+        return width - (width * (RADAR_STRIP + margin)).toInt()
+    }
 }

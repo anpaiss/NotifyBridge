@@ -44,7 +44,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 ![The Karoo confirms the silence; after the ride the phone app asks whether to keep it off](docs/silence.png)
 
-**inReach check** (optional). If you carry a Garmin inReach paired with the phone, the Karoo can warn you 1–2 minutes after the start when the inReach is neither connected to the phone nor seen nearby: off, or with its Bluetooth off. The warning is a full red screen with a siren every 10 seconds, until you tap it (the siren stops by itself after 10 minutes).
+**inReach check** (optional). If you carry a Garmin inReach paired with the phone, the Karoo can warn you 1–2 minutes after the start when the inReach is neither connected to the phone nor seen nearby: off, or with its Bluetooth off. The warning turns the screen red, all but the radar bar on the left edge, with a siren every 10 seconds, until you tap it (the siren stops by itself after 10 minutes).
 
 ## Why it exists
 
