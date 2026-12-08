@@ -119,9 +119,11 @@ class MessagePopup(private val context: Context) {
         }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
+            // on screen for real: the log said "message #n" only, not whether it was seen (Andrea, 8/12/2026)
+            FileLog.i("popup on screen: $app, ${dismissMs / 1000} s")
             main.postDelayed({ if (current === root) remove() }, dismissMs)
             onShown()
-        }.onFailure { messageTurn.done() }
+        }.onFailure { e -> FileLog.w("popup not shown: ${e.javaClass.simpleName}"); messageTurn.done() }
         }
     }
 
