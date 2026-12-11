@@ -38,6 +38,7 @@ class MessagePopup(private val context: Context) {
     companion object {
         private const val AUTO_DISMISS_MS = 10_000L
         private const val MESSAGE_MAX_WAIT_MS = 30_000L
+        private const val MESSAGE_LINES = 8
         private const val LIST_DISMISS_MS = 30_000L
         // The alarm keeps the screen to itself for 1 min, then the other popups may show over it (it stays
         // under them until a tap, siren included): its siren cannot go unheard, the MTA must not wait 10 min (14/11)
@@ -86,7 +87,8 @@ class MessagePopup(private val context: Context) {
             textSize = bigSp
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(0xFFFFFFFF.toInt())
-            maxLines = 4
+            // 4 lines cut a 240-byte WhatsApp at "…" (Andrea, 10/12/2026): up to 8, the popup grows upwards from the bottom
+            maxLines = MESSAGE_LINES
             ellipsize = android.text.TextUtils.TruncateAt.END   // a longer message ends in "…" instead of mid-sentence
             setShadowLayer(dp(2f), 0f, dp(1f), 0xB3000000.toInt())
         }
