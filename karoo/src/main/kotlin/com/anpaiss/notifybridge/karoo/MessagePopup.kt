@@ -56,7 +56,7 @@ class MessagePopup(private val context: Context) {
         private const val PANEL_MS = 20_000L
         private const val CONFIRM_MS = 15_000L
 
-        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026)
+        // The Karoo's radar bar on the left edge, or the right one where riders keep left (cars behind), stays visible: the side set on the Karoo cannot be read, both edges are kept free (Andrea, 8/12/2026)
         private const val RADAR_STRIP = 0.12f
     }
 
@@ -111,16 +111,15 @@ class MessagePopup(private val context: Context) {
             if (reply != null) onHold(HOLD_MS, onTap = { remove() }) { panel(reply) } else setOnClickListener { remove() }
         }
         val params = WindowManager.LayoutParams(
-            besideRadar(0.03f),
+            besideRadar(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Touches outside the popup go on to the ride screen
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(16f).toInt()
-            horizontalMargin = 0.03f
         }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
@@ -148,12 +147,12 @@ class MessagePopup(private val context: Context) {
 
     private fun overlay(root: View, ms: Long) {
         val params = WindowManager.LayoutParams(
-            besideRadar(0.03f),
+            besideRadar(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END; horizontalMargin = 0.03f; verticalMargin = 0.03f }
+        ).apply { gravity = Gravity.CENTER; verticalMargin = 0.03f }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
             main.postDelayed({ if (current === root) remove() }, ms)
@@ -310,14 +309,13 @@ class MessagePopup(private val context: Context) {
         }
         val root = android.widget.ScrollView(context).apply { addView(list) }
         val params = WindowManager.LayoutParams(
-            besideRadar(0.03f),
+            besideRadar(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            horizontalMargin = 0.03f
+            gravity = Gravity.CENTER
             verticalMargin = 0.03f
         }
         runCatching { wm.addView(root, params) }.onSuccess {
@@ -351,12 +349,12 @@ class MessagePopup(private val context: Context) {
             }
         }
         val params = WindowManager.LayoutParams(
-            besideRadar(0f),
+            besideRadar(),
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.OPAQUE,
-        ).apply { gravity = Gravity.END }
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
         runCatching { wm.addView(root, params) }.onSuccess { alarm = root }.onFailure { alarmTurn.done() }
     }
 
@@ -380,9 +378,9 @@ class MessagePopup(private val context: Context) {
 
     private fun dp(v: Float) = v * context.resources.displayMetrics.density
 
-    // Popup width right of the radar strip, leaving [margin] (fraction of the screen) on the right
-    private fun besideRadar(margin: Float): Int {
+    // Popup width between the radar strips on both edges (the radar bar is on the left, or on the right where riders keep left)
+    private fun besideRadar(): Int {
         val width = context.resources.displayMetrics.widthPixels
-        return width - (width * (RADAR_STRIP + margin)).toInt()
+        return width - 2 * (width * RADAR_STRIP).toInt()
     }
 }
