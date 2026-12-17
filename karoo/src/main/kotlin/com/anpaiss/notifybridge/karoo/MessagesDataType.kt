@@ -58,7 +58,9 @@ class MessagesDataType(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         var style = com.anpaiss.karoopanels.PanelStyle.of(prefs.getString(FIELD_STYLE, null))
         var night = com.anpaiss.karoopanels.PanelTheme.isNight(context.resources.configuration)
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+        val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         val draw: () -> Unit = draw@{
+            if (closed.get()) return@draw   // a message after the field was removed (Antigravity, Stili 05)
             val last = MessageLog.all().firstOrNull()
             val count = if (config.preview) 3 else MessageLog.count
             val sub = when {
@@ -99,6 +101,7 @@ class MessagesDataType(extension: String) : DataTypeImpl(extension, TYPE_ID) {
             com.anpaiss.karoopanels.PanelNight.of(context, config.preview).collect { if (it != night) { night = it; draw() } }
         }
         emitter.setCancellable {
+            closed.set(true)
             scope.cancel()
             main.post { MessageLog.unlisten(draw); prefs.unregisterOnSharedPreferenceChangeListener(styleListener) }
         }
