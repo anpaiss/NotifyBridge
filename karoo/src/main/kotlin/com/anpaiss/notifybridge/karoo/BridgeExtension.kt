@@ -265,8 +265,14 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         }
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.anpaiss.karoopanels.PanelNight.set(newConfig)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        com.anpaiss.karoopanels.PanelNight.set(resources.configuration)   // the panels follow the Karoo's day and night
         instance = this
         karoo = KarooSystemService(applicationContext)
         FileLog.init(this)

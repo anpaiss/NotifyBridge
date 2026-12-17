@@ -20,6 +20,8 @@ import io.hammerhead.karooext.models.ViewConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * The Messages field (21/11/2026): how many messages came in this ride and who
@@ -30,6 +32,8 @@ class MessagesDataType(extension: String) : DataTypeImpl(extension, TYPE_ID) {
 
     companion object {
         const val TYPE_ID = "messages"
+        /** The field's look, the same choice as in every extension of ours; Classic = the look before. */
+        const val FIELD_STYLE = "field_style"
         private val HHMM = SimpleDateFormat("HH:mm", Locale.ROOT)
         fun hhmm(t: Long): String = HHMM.format(Date(t))
     }
@@ -49,13 +53,31 @@ class MessagesDataType(extension: String) : DataTypeImpl(extension, TYPE_ID) {
             Intent(context, MessagesTapReceiver::class.java).setAction(MessagesTapReceiver.ACTION),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         emitter.onNext(UpdateGraphicConfig(showHeader = false))
-        val draw = {
+        // the panels' look (Andrea 17/12/2026, "stili COERENTI"): the style and the night redraw at once
+        val prefs = context.getSharedPreferences("bridge", Context.MODE_PRIVATE)
+        var style = com.anpaiss.karoopanels.PanelStyle.of(prefs.getString(FIELD_STYLE, null))
+        var night = com.anpaiss.karoopanels.PanelTheme.isNight(context.resources.configuration)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+        val draw: () -> Unit = draw@{
             val last = MessageLog.all().firstOrNull()
             val count = if (config.preview) 3 else MessageLog.count
             val sub = when {
                 config.preview -> "Emma · 14:05"
                 last == null -> "none yet"
                 else -> "${last.title.ifEmpty { last.app }} · ${hhmm(last.at)}"
+            }
+            if (style.isPanel) {
+                val (w, h) = config.viewSize
+                val side = w >= com.anpaiss.karoopanels.PanelLayout.SIDE_MIN_W
+                val m = com.anpaiss.karoopanels.PanelModel(w = w, h = h,
+                    wants = com.anpaiss.karoopanels.PanelLayout.Wants(side = side, bar = false, graph = false),
+                    title = if (side) "MESSAGES" else "MESSAGES · $sub", text = count.toString(), template = "00",
+                    align = com.anpaiss.karoopanels.Align.CENTER, font = com.anpaiss.karoopanels.NumberFont.CONDENSED,
+                    digitH = 0f, textZone = null, missing = false, side = if (side) listOf("" to sub) else emptyList(),
+                    bar = null, graph = null, edge = null, split = null, night = night)
+                emitter.updateView(com.anpaiss.karoopanels.PanelView.field(context,
+                    m.copy(digitH = com.anpaiss.karoopanels.PanelView.digitHeight(context, m)), band = false, tap = tap))
+                return@draw
             }
             val valueSp = (heightDp * 0.40f).coerceIn(16f, 60f)
             val small = heightDp < 60f
@@ -69,9 +91,19 @@ class MessagesDataType(extension: String) : DataTypeImpl(extension, TYPE_ID) {
             tap?.let { views.setOnClickPendingIntent(R.id.field_root, it) }
             emitter.updateView(views)
         }
-        main.post { MessageLog.listen(draw); draw() }
-        emitter.setCancellable { main.post { MessageLog.unlisten(draw) } }
+        val styleListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == FIELD_STYLE) { style = com.anpaiss.karoopanels.PanelStyle.of(p.getString(FIELD_STYLE, null)); draw() }
+        }
+        main.post { MessageLog.listen(draw); prefs.registerOnSharedPreferenceChangeListener(styleListener); draw() }
+        scope.launch {
+            com.anpaiss.karoopanels.PanelNight.of(context, config.preview).collect { if (it != night) { night = it; draw() } }
+        }
+        emitter.setCancellable {
+            scope.cancel()
+            main.post { MessageLog.unlisten(draw); prefs.unregisterOnSharedPreferenceChangeListener(styleListener) }
+        }
     }
+
 }
 
 /** Target of the tap on the Messages field: a broadcast into our own process, as in boschRange. */

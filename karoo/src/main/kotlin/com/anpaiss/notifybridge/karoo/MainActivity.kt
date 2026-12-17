@@ -133,6 +133,18 @@ class MainActivity : Activity() {
                     })
                 }
             })
+            // the Messages field's look, the same choice as in every extension of ours (Andrea 17/12/2026)
+            addView(Ui.heading(this@MainActivity, "Messages field style"))
+            addView(RadioGroup(this@MainActivity).apply {
+                orientation = RadioGroup.VERTICAL
+                val chosen = com.anpaiss.karoopanels.PanelStyle.of(prefs.getString(MessagesDataType.FIELD_STYLE, null))
+                com.anpaiss.karoopanels.PanelStyle.entries.forEach { st ->
+                    addView(RadioButton(this@MainActivity).styled().apply {
+                        id = View.generateViewId(); text = st.label; isChecked = st == chosen
+                        setOnClickListener { prefs.edit().putString(MessagesDataType.FIELD_STYLE, st.name).apply() }
+                    })
+                }
+            })
             addView(Ui.heading(this@MainActivity, "inReach check"))
             addView(CheckBox(this@MainActivity).styled().apply {
                 text = "A notice 1–2 min after the start when your Garmin inReach is neither " +
