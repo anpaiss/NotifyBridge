@@ -505,7 +505,9 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
             val id = storedId()
             if (id != null) { write(PAIR, byteArrayOf(5) + id); read(PAIR) }
             else { session = null; linkState = "connected, not paired: tap PAIR WITH PHONE" }
-            main.post { lostAt = 0L; main.removeCallbacks(check); checkPending = false; main.postDelayed(check, 60_000) }
+            // the first check soon, queued after the hello: a phone linked late in a ride tells about the inReach before
+            // the start-of-ride check looks (a false alarm with the siren, check 19/12/2026); then every minute
+            main.post { lostAt = 0L; main.removeCallbacks(check); checkPending = false; main.postDelayed(check, 5_000) }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { if (g === gatt) opDone() }
