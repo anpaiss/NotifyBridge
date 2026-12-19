@@ -15,7 +15,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 ## What you get
 
-**On the ride screen.** Each message arrives as a popup at the bottom of the screen, where it does not cover the numbers at the top: the sender and the text in large bold type, up to four lines, the app's name below. It takes the app's colour (green WhatsApp, blue Telegram, orange for the others), plays two short beeps, and goes away after 10 seconds or with a tap. A call has a ring of its own, three rounds of two alternating tones, unlike any Karoo sound.
+**On the ride screen.** Each message arrives as a popup at the bottom of the screen, where it does not cover the numbers at the top: the sender and the text in large bold type, up to eight lines, the app's name below. It takes the app's colour (green WhatsApp, blue Telegram, orange for the others), plays two short beeps, and goes away after 10 seconds or with a tap. A call has a ring of its own, three rounds of two alternating tones, unlike any Karoo sound.
 
 **Your choice of text size.** Small, Medium or Large, in the Karoo app. **Test popup** shows a sample message in the size you chose, without waiting for a real one.
 
@@ -32,7 +32,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 **Read them again.** Every message also goes to the Karoo's notification centre, during a ride too: a popup you closed, or one that waited too long behind another, is still there. Not riding, that is the only place it goes, as the Karoo's own notifications do.
 
-**A Messages field**, to put on any ride page: how many messages came in this ride and who sent the last one, at what time. Tap it and the last 10 open over the ride screen, newest first, each in its app's colour; a tap closes them, or 30 seconds. They are kept in memory only and cleared when the ride ends.
+**A Messages field**, to put on any ride page: how many messages came in this ride and who sent the last one, at what time. Tap it and the last 10 open over the ride screen, newest first, each in its app's colour; a tap closes them, or 30 seconds. They are kept in memory only and cleared when the ride ends. Its look is chosen in the Karoo app: Panels (the default, the look of the other extensions, light by day and dark at night as the Karoo) or Classic.
 
 ![The Messages field under two switches, and the list a tap opens](docs/messages.png)
 
@@ -44,7 +44,7 @@ Two small apps, one on the phone and one on the Karoo, talking over Bluetooth. N
 
 ![The Karoo confirms the silence; after the ride the phone app asks whether to keep it off](docs/silence.png)
 
-**inReach check** (optional). If you carry a Garmin inReach paired with the phone, the Karoo can warn you 1–2 minutes after the start when the inReach is neither connected to the phone nor seen nearby: off, or with its Bluetooth off. The warning turns the screen red, all but the radar bar on the left edge, with a siren every 10 seconds, until you tap it (the siren stops by itself after 10 minutes).
+**inReach check** (optional). If you carry a Garmin inReach paired with the phone, the Karoo can warn you 1–2 minutes after the start when the inReach is neither connected to the phone nor seen nearby: off, or with its Bluetooth off. The warning turns the screen red, all but the radar bar on the screen's edges, with a siren every 10 seconds, until you tap it (the siren stops by itself after 10 minutes).
 
 ## Why it exists
 
@@ -121,6 +121,16 @@ All of them on [lagorai.bike/extensions](https://lagorai.bike/extensions/).
 
 ## Changelog
 
+- **1.4.0** (19/12/2026)
+  - Messages field in the panels' look of the other extensions, light by day and dark at night as the Karoo; Classic, the look before, can be chosen in the Karoo app.
+  - Message popup: up to 8 lines, so a long WhatsApp no longer stops at the 4th.
+  - Popups keep clear of the radar bar on both edges of the screen.
+  - An urgent warning from another extension (ice, mechanical alert, alarm) no longer waits behind a message popup: the message closes and stays in the Messages field. The inReach alarm never gives way.
+  - New icon: a speech bubble, on the Karoo and on the phone.
+  - Pairing after a fresh install: the Karoo looks for the phone as soon as the Bluetooth permission is given, and waits for it, instead of "No phone found" at once.
+  - HOLD TO SEND: a reply can no longer be sent from a popup that has already closed.
+  - inReach check: no more false "inReach not found" alarm when the phone connects shortly after the start of the ride.
+  - Silences: a chat switched back on by hand no longer makes the next ride's silence end at the first message.
 - **1.3.0**
   - Quick replies: all four can now be written in your own words and your own language, any alphabet, up to 30 characters each.
   - Phones with Android 12: the bridge no longer stops at the first message.
