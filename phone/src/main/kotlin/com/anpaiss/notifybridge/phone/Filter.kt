@@ -86,7 +86,13 @@ class Filter(ctx: Context) {
 
     fun setChatOn(key: String, on: Boolean) = synchronized(LOCK) {
         // Back on by hand during the ride: no longer silenced for it, nor asked about at its end (Gemini 12.A.8)
-        if (on && key in set("muted_ride")) prefs.edit().putStringSet("muted_ride", set("muted_ride") - key).apply()
+        if (on && key in set("muted_ride")) {
+            val left = set("muted_ride") - key
+            // the last one back on: the next silence counts its 12 h from itself, not from this one (check 19/12/2026)
+            val e = prefs.edit().putStringSet("muted_ride", left)
+            if (left.isEmpty()) e.putLong("muted_since", 0L)
+            e.apply()
+        }
         setSwitch(key, on)
     }
 
