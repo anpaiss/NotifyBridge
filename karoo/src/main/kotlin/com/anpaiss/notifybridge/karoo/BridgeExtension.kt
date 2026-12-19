@@ -44,6 +44,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
         val CCCD: UUID    = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         val PAIR: UUID    = UUID.fromString("00000103-6b61-726f-6f00-616e70616973")
         private const val PAIR_TIMEOUT_MS = 120_000L
+        private const val PAIR_WAIT_S = 20
         // A message older than this is dropped: one recorded on the air cannot be shown again later
         private const val MAX_AGE_MS = 5 * 60_000L
 
@@ -138,8 +139,21 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     }
 
     /** "PAIR WITH PHONE" in the app: the phone must have "Pair a Karoo" open. */
-    fun startPairing() = main.post {
-        if (gatt == null) { pairUi?.done(false, "No phone found: on the phone open NotifyBridge, tap Start bridge, then try again."); return@post }
+    fun startPairing() = main.post { main.removeCallbacks(pairWaitTick); pairWait = PAIR_WAIT_S; pairAttempt() }
+
+    // No link yet (a fresh install: the phone is found only once the Bluetooth permission is there, user report
+    // 19/12/2026): look now and wait for it up to PAIR_WAIT_S seconds, instead of "No phone found" at once
+    private var pairWait = 0
+    private val pairWaitTick = Runnable { pairAttempt() }
+
+    private fun pairAttempt() {
+        if (destroyed) return
+        if (gatt?.getService(SERVICE) == null) {
+            if (pairWait == PAIR_WAIT_S) { FileLog.i("pairing: no link yet, looking for the phone"); lookNow() }
+            if (pairWait-- > 0) main.postDelayed(pairWaitTick, 1_000L)
+            else pairUi?.done(false, "No phone found: on the phone open NotifyBridge, tap Start bridge, then try again.")
+            return
+        }
         val p = Pairing(PairCrypto.newKeyPair())
         pairing = p
         FileLog.i("pairing started")
@@ -151,6 +165,7 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
 
     /** The user's answer to the code on the Karoo; then the phone's is awaited. */
     fun answerPairing(same: Boolean) = main.post {
+        main.removeCallbacks(pairWaitTick)   // Cancel while still looking for the phone
         val p = pairing ?: return@post
         if (!same) { endPairing(false, "Pairing cancelled."); return@post }
         p.confirmed = true
@@ -350,6 +365,13 @@ class BridgeExtension : KarooExtension("notifybridge", BuildConfig.VERSION_NAME)
     }
 
     private val slowDown = Runnable { if (scanning && scanFast) { stopScan(); startScan() } }
+
+    /** Look for the phone now, with the full scan: the Bluetooth permission was just given, or a pairing waits. */
+    fun lookNow() = main.post {
+        if (destroyed || gatt != null) return@post
+        lostAt = 0L
+        stopScan(); startScan()
+    }
 
     private fun stopScan() {
         main.removeCallbacks(slowDown)

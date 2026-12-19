@@ -187,7 +187,11 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = refresh()
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        // Allowed: the extension looks for the phone now, not at its next try up to 30 s later (19/12/2026)
+        if (bluetoothAllowed()) BridgeExtension.instance?.lookNow()
+        refresh()
+    }
 
     private fun bluetoothAllowed() = BT_PERMISSIONS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
