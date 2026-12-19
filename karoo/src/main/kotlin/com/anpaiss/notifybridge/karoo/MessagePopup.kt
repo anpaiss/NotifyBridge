@@ -134,7 +134,8 @@ class MessagePopup(private val context: Context) {
     // A tap does [onTap]; held [ms] it does [onHeld] instead, and lifting the finger then does nothing
     private fun View.onHold(ms: Long, onTap: () -> Unit, onHeld: () -> Unit) {
         var held = false
-        val fire = Runnable { held = true; onHeld() }
+        // a new popup took this one's place under the finger: nothing to open (check 19/12/2026)
+        val fire = Runnable { if (isAttachedToWindow) { held = true; onHeld() } }
         setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { held = false; main.postDelayed(fire, ms) }
@@ -236,7 +237,8 @@ class MessagePopup(private val context: Context) {
                             private var cancelled = false
                             override fun onAnimationCancel(a: Animator) { cancelled = true }
                             override fun onAnimationEnd(a: Animator) {
-                                if (cancelled || current == null) return
+                                // the bar must still be on screen: a new popup in its place is not a "send" (check 19/12/2026)
+                                if (cancelled || !bar.isAttachedToWindow) return
                                 remove()
                                 action()
                             }
